@@ -70,6 +70,8 @@ DEFAULT_STATE: Dict[str, Any] = {
     "enc_sub_idx": 0,
     "dec_stage_idx": 0,
     "dec_sub_idx": 0,
+    "enc_blk_sel": 1,
+    "dec_blk_sel": 1,
     "inspect_r": 0,
     "inspect_c": 0,
 }
@@ -137,20 +139,26 @@ def tek_bit_boz_anahtar() -> None:
             pass
 
 
+def lfsr_anahtar_sec(k_idx: int) -> None:
+    st.session_state["lfsr_key_idx"] = k_idx
+    st.session_state["lfsr_byte_idx"] = 0
+
+
 def lfsr_hucre_sec(r: int, c: int) -> None:
     st.session_state["lfsr_byte_idx"] = r * 4 + c
 
 
-def lfsr_anahtar_degisti() -> None:
-    st.session_state["lfsr_byte_idx"] = 0
-
-
-def journey_asama_degisti(yon: str) -> None:
+def journey_asama_sec(yon: str, s_idx: int) -> None:
+    st.session_state[f"{yon}_stage_idx"] = s_idx
     st.session_state[f"{yon}_sub_idx"] = 0
 
 
 def journey_sub_sec(yon: str, sub_idx: int) -> None:
     st.session_state[f"{yon}_sub_idx"] = sub_idx
+
+
+def blok_sec(state_key: str, blok_no: int) -> None:
+    st.session_state[state_key] = blok_no
 
 
 def hucre_sec(r: int, c: int) -> None:
@@ -192,64 +200,29 @@ def byte_etiketleri_olustur(metin: str, tamamlanmis: bytes) -> List[str]:
     return etiketler
 
 
-def sayfa_araclari_calistir(yukari_git: bool) -> None:
-    """
-    1) Tüm açılır menülerin (selectbox) yazı alanını salt-okunur yapar (silme/yazma kapanır).
-    2) İstenirse sayfayı en yukarı kaydırır.
-    """
+def sayfayi_yukari_kaydir() -> None:
+    """Aşama veya sekme değiştiğinde ana sayfayı doğrudan en tepeye alır."""
     nonce = time.time_ns()
-    scroll_flag = "true" if yukari_git else "false"
     components.html(
-        f"""<!-- ui-helper-{nonce} -->
+        f"""<!-- scroll-{nonce} -->
         <script>
-        (function() {{
+        function goTop() {{
             try {{
                 const doc = window.parent.document;
-
-                function lockSelects() {{
-                    const inputs = doc.querySelectorAll('div[data-baseweb="select"] input');
-                    inputs.forEach(function(inp) {{
-                        inp.setAttribute('readonly', 'readonly');
-                        inp.setAttribute('inputmode', 'none');
-                        if (!inp.dataset.kmhLocked) {{
-                            inp.dataset.kmhLocked = '1';
-                            inp.addEventListener('keydown', function(e) {{
-                                if (e.key === 'Backspace' || e.key === 'Delete' || (e.key.length === 1 && !e.ctrlKey && !e.metaKey)) {{
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                }}
-                            }}, true);
-                        }}
-                    }});
-                }}
-
-                lockSelects();
-                setTimeout(lockSelects, 80);
-                setTimeout(lockSelects, 250);
-
-                if (!window.parent.__kmhSelectObs && typeof MutationObserver !== 'undefined') {{
-                    window.parent.__kmhSelectObs = new MutationObserver(lockSelects);
-                    window.parent.__kmhSelectObs.observe(doc.body, {{ childList: true, subtree: true }});
-                }}
-
-                if ({scroll_flag}) {{
-                    function goTop() {{
-                        const targets = [
-                            doc.querySelector('[data-testid="stAppViewContainer"]'),
-                            doc.querySelector('[data-testid="stMain"]'),
-                            doc.querySelector('section.main'),
-                            doc.documentElement,
-                            doc.body
-                        ];
-                        targets.forEach(function(el) {{ if (el) el.scrollTop = 0; }});
-                        window.parent.scrollTo({{ top: 0, behavior: 'instant' }});
-                    }}
-                    goTop();
-                    setTimeout(goTop, 60);
-                    setTimeout(goTop, 180);
-                }}
+                const targets = [
+                    doc.querySelector('[data-testid="stAppViewContainer"]'),
+                    doc.querySelector('[data-testid="stMain"]'),
+                    doc.querySelector('section.main'),
+                    doc.documentElement,
+                    doc.body
+                ];
+                targets.forEach(el => {{ if (el) el.scrollTop = 0; }});
+                window.parent.scrollTo({{ top: 0, behavior: 'instant' }});
             }} catch (e) {{}}
-        }})();
+        }}
+        goTop();
+        setTimeout(goTop, 60);
+        setTimeout(goTop, 180);
         </script>
         """,
         height=0,
@@ -257,7 +230,7 @@ def sayfa_araclari_calistir(yukari_git: bool) -> None:
 
 
 # =============================================================================
-# ÖZEL CSS — YÜKSEK KONTRASTLI HÜCRELER, SABİT SEÇİM KUTULARI, SIFIR BOŞLUK
+# ÖZEL CSS — KLAVYESİZ BUTON SEÇİCİLER, YÜKSEK KONTRASTLI HÜCRELER, SIFIR BOŞLUK
 # =============================================================================
 
 CUSTOM_CSS = """
@@ -317,23 +290,12 @@ h1, h2, h3, h4, h5 {
     border-right: 1px solid rgba(56, 189, 248, 0.22) !important;
 }
 
-/* Açılır menü yazısı sabit görünsün (imleç ve metin seçimi kapalı) */
-div[data-baseweb="select"],
-div[data-baseweb="select"] > div {
-    cursor: pointer !important;
-}
-
-div[data-baseweb="select"] input {
-    caret-color: transparent !important;
-    cursor: pointer !important;
-    user-select: none !important;
-}
-
-/* Gizli işaretçiler ve 0px yardımcı iframe boşluk bırakmasın */
+/* Gizli işaretçiler ve 0px scroll iframe boşluk bırakmasın */
 [data-testid="stElementContainer"]:has(iframe[height="0"]),
 [data-testid="stElementContainer"]:has(.mat-bracket-marker),
 [data-testid="stElementContainer"]:has(.cmat-marker),
-[data-testid="stElementContainer"]:has(.eq-strip-marker) {
+[data-testid="stElementContainer"]:has(.eq-strip-marker),
+[data-testid="stElementContainer"]:has(.chip-bar-marker) {
     height: 0 !important;
     min-height: 0 !important;
     margin: 0 !important;
@@ -341,6 +303,47 @@ div[data-baseweb="select"] input {
     overflow: hidden !important;
     opacity: 0 !important;
     pointer-events: none !important;
+}
+
+/* Klavye Açmayan Sabit Buton Seçici Şeridi (Tur / Anahtar / Blok) */
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .chip-bar-marker) {
+    background: rgba(8, 14, 27, 0.88);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    border-radius: 14px;
+    padding: 10px 12px 12px 12px;
+    gap: 6px !important;
+    margin-bottom: 10px;
+}
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .chip-bar-marker) [data-testid="stHorizontalBlock"] {
+    display: grid !important;
+    grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)) !important;
+    gap: 6px !important;
+}
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .chip-bar-marker) [data-testid="stColumn"] {
+    width: 100% !important;
+    min-width: 0 !important;
+    flex: unset !important;
+}
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .chip-bar-marker) .stButton > button {
+    width: 100% !important;
+    min-height: 36px !important;
+    padding: 5px 6px !important;
+    border-radius: 9px !important;
+    font-family: 'JetBrains Mono', monospace !important;
+    font-size: 0.82rem !important;
+    font-weight: 800 !important;
+}
+
+.chip-bar-title {
+    font-size: 0.82rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    color: #93C5FD;
+    text-transform: uppercase;
+    margin-bottom: 2px;
 }
 
 /* Sol Menüde Gerçek 4x4 Matris Giriş Çerçevesi */
@@ -520,7 +523,7 @@ div[data-baseweb="select"] input {
     margin: 4px 0 6px 2px;
 }
 
-.stTextInput input, .stTextArea textarea, div[data-baseweb="select"] > div {
+.stTextInput input, .stTextArea textarea {
     background-color: #091122 !important;
     color: #FFFFFF !important;
     border: 1.5px solid rgba(56, 189, 248, 0.34) !important;
@@ -910,6 +913,35 @@ render_html(CUSTOM_CSS)
 # GÖRSEL BİLEŞENLER
 # =============================================================================
 
+def render_chip_selector(
+    baslik: str,
+    secenekler: List[Tuple[str, Any]],
+    secili_deger: Any,
+    on_select: Callable[..., None],
+    key_prefix: str,
+    extra_args: Tuple[Any, ...] = (),
+    per_row: int = 6,
+) -> None:
+    """
+    Açılır menü (selectbox) yerine klavye açmayan ve yazı silinemeyen sabit buton şeridi.
+    """
+    with st.container():
+        render_html('<div class="chip-bar-marker"></div>')
+        render_html(f'<div class="chip-bar-title">{baslik}</div>')
+        for start in range(0, len(secenekler), per_row):
+            grup = secenekler[start : start + per_row]
+            cols = st.columns(len(grup), gap="small")
+            for idx_in_row, (etiket, deger) in enumerate(grup):
+                cols[idx_in_row].button(
+                    etiket,
+                    key=f"chip_{key_prefix}_{start + idx_in_row}",
+                    type="primary" if deger == secili_deger else "secondary",
+                    use_container_width=True,
+                    on_click=on_select,
+                    args=(*extra_args, deger),
+                )
+
+
 def render_step_header(rozet: str, baslik: str, alt_bilgi: str, renk: str, bg_rgba: str) -> None:
     render_html(f"""
     <div class="step-frame-header" style="--step-color:{renk};--step-bg:{bg_rgba};">
@@ -1129,7 +1161,7 @@ def render_full_system_schematic(tur_sayisi: int) -> None:
     <text x="168" y="236" fill="#7DD3FC" font-size="9.5" font-weight="800" text-anchor="middle">CBC</text>
     <line class="flow-line" x1="186" y1="262" x2="258" y2="262" stroke="#38BDF8" stroke-width="2.2" marker-end="url(#arrSky)"/>
 
-    <!-- Tur Basligi (Dis kesikli cerceve olmadan temiz gorunum) -->
+    <!-- Tur Basligi -->
     <text x="502" y="226" fill="#67E8F9" font-size="11.5" font-weight="800" text-anchor="middle" letter-spacing="0.4">TEKRARLANAN ŞİFRELEME TURU (r = 1 .. {tur_sayisi})</text>
 
     <!-- 1. Tur Anahtari XOR -->
@@ -1190,8 +1222,8 @@ def render_full_system_schematic(tur_sayisi: int) -> None:
 
 def render_lfsr_native_section(sifreleyici: KMH128, bicim: str) -> None:
     """
-    Çapraz renk eşleşmeli kaydırma şeritleri ve doğrudan tıklanabilir K_r matrisiyle
-    128-Bit Filtreli LFSR gösterimi.
+    Çapraz renk eşleşmeli kaydırma şeritleri, sabit butonlu tur anahtarı seçicisi
+    ve doğrudan tıklanabilir K_r matrisiyle 128-Bit Filtreli LFSR gösterimi.
     """
     toplam_anahtar = len(sifreleyici.tur_anahtarlari)
     if int(st.session_state["lfsr_key_idx"]) >= toplam_anahtar:
@@ -1208,15 +1240,20 @@ def render_lfsr_native_section(sifreleyici: KMH128, bicim: str) -> None:
     </div>
     """)
 
-    st.selectbox(
-        "İncelenecek Tur Anahtarı (Hücre değiştirmek için aşağıdaki K matrisinde istediğin kutuya tıkla)",
-        options=list(range(toplam_anahtar)),
-        format_func=lambda i: f"Son Anahtar K{i + 1}" if i == sifreleyici.tur_sayisi else f"Tur {i + 1} Anahtarı K{i + 1}",
-        key="lfsr_key_idx",
-        on_change=lfsr_anahtar_degisti,
+    k_idx = int(st.session_state["lfsr_key_idx"])
+    key_opts = [
+        (f"K{i + 1} (Son)" if i == sifreleyici.tur_sayisi else f"K{i + 1}", i)
+        for i in range(toplam_anahtar)
+    ]
+    render_chip_selector(
+        baslik="İncelenecek Tur Anahtarı (Hücre değiştirmek için aşağıdaki K matrisine tıkla)",
+        secenekler=key_opts,
+        secili_deger=k_idx,
+        on_select=lfsr_anahtar_sec,
+        key_prefix="lfsr_k",
+        per_row=6,
     )
 
-    k_idx = int(st.session_state["lfsr_key_idx"])
     b_idx = int(st.session_state["lfsr_byte_idx"])
     r_pos, c_pos = divmod(b_idx, 4)
     k_ad = f"K{k_idx + 1} (Son)" if k_idx == sifreleyici.tur_sayisi else f"K{k_idx + 1}"
@@ -1363,7 +1400,8 @@ def render_journey_native(
     dogrulandi: bool = False,
 ) -> None:
     """
-    Doğrudan matris hücrelerine tıklanarak kontrol edilen Şifreleme / Şifre Çözme ekranı.
+    Sabit butonlu tur seçicisi ve doğrudan tıklanabilir 4×4 matrislerle
+    Şifreleme / Şifre Çözme ekranı (klavye açılmaz).
     """
     blok_no = int(b_iz["blok_no"])
     tur_sayisi = sifreleyici.tur_sayisi
@@ -1378,20 +1416,21 @@ def render_journey_native(
     onc_cbc_ad = "IV (Başlangıç Vektörü)" if blok_no == 1 else f"Önceki Şifreli Blok C{blok_no - 1}"
 
     if yon == "enc":
-        stage_labels = ["CBC Başlangıç"] + [f"Tur {t}" for t in range(1, tur_sayisi + 1)] + [f"Son XOR (K{tur_sayisi + 1})"]
+        stage_labels = ["CBC"] + [f"Tur {t}" for t in range(1, tur_sayisi + 1)] + [f"Son K{tur_sayisi + 1}"]
     else:
-        stage_labels = [f"Başlangıç (K{tur_sayisi + 1} Tersi)"] + [f"Ters Tur {t}" for t in range(tur_sayisi, 0, -1)] + ["Bitiş (CBC Tersi)"]
-
-    st.selectbox(
-        "İncelenecek Aşama / Tur",
-        options=list(range(toplam_asama)),
-        format_func=lambda i: stage_labels[i],
-        key=s_key,
-        on_change=journey_asama_degisti,
-        args=(yon,),
-    )
+        stage_labels = [f"Son K{tur_sayisi + 1}"] + [f"Ters {t}" for t in range(tur_sayisi, 0, -1)] + ["CBC Tersi"]
 
     s_idx = int(st.session_state[s_key])
+    render_chip_selector(
+        baslik="İncelenecek Aşama / Tur",
+        secenekler=[(lbl, i) for i, lbl in enumerate(stage_labels)],
+        secili_deger=s_idx,
+        on_select=journey_asama_sec,
+        key_prefix=f"stage_{yon}",
+        extra_args=(yon,),
+        per_row=6,
+    )
+
     sub_idx = int(st.session_state[sub_key])
     hr = int(st.session_state["inspect_r"])
     hc = int(st.session_state["inspect_c"])
@@ -2259,14 +2298,15 @@ elif aktif_sayfa == "adim":
             if blok_sayisi > 1:
                 if int(st.session_state.get("enc_blk_sel", 1)) > blok_sayisi:
                     st.session_state["enc_blk_sel"] = 1
-                secili_no = int(
-                    st.selectbox(
-                        f"Yolculuğunu izlemek istediğin 128-bit bloğu seç (Toplam {blok_sayisi} blok):",
-                        options=list(range(1, blok_sayisi + 1)),
-                        format_func=lambda b: f"Blok {b} / {blok_sayisi}  →  Açık Hex: {iz['bloklar'][b - 1]['acik_blok'].hex().upper()}",
-                        key="enc_blk_sel",
-                    )
-                    or 1
+                secili_no = int(st.session_state["enc_blk_sel"])
+                render_chip_selector(
+                    baslik=f"İncelenecek 128-Bit Blok (Toplam {blok_sayisi} Blok)",
+                    secenekler=[(f"Blok {b}", b) for b in range(1, blok_sayisi + 1)],
+                    secili_deger=secili_no,
+                    on_select=blok_sec,
+                    key_prefix="enc_blk",
+                    extra_args=("enc_blk_sel",),
+                    per_row=6,
                 )
             else:
                 secili_no = 1
@@ -2279,14 +2319,15 @@ elif aktif_sayfa == "adim":
             if blok_sayisi > 1:
                 if int(st.session_state.get("dec_blk_sel", 1)) > blok_sayisi:
                     st.session_state["dec_blk_sel"] = 1
-                secili_no = int(
-                    st.selectbox(
-                        f"Geri çözümünü izlemek istediğin 128-bit bloğu seç (Toplam {blok_sayisi} blok):",
-                        options=list(range(1, blok_sayisi + 1)),
-                        format_func=lambda b: f"Blok {b} / {blok_sayisi}  →  Şifreli Hex: {iz['bloklar'][b - 1]['sifreli_blok'].hex().upper()}",
-                        key="dec_blk_sel",
-                    )
-                    or 1
+                secili_no = int(st.session_state["dec_blk_sel"])
+                render_chip_selector(
+                    baslik=f"Çözülecek 128-Bit Blok (Toplam {blok_sayisi} Blok)",
+                    secenekler=[(f"Blok {b}", b) for b in range(1, blok_sayisi + 1)],
+                    secili_deger=secili_no,
+                    on_select=blok_sec,
+                    key_prefix="dec_blk",
+                    extra_args=("dec_blk_sel",),
+                    per_row=6,
                 )
             else:
                 secili_no = 1
@@ -2405,5 +2446,6 @@ elif aktif_sayfa == "test":
             </div>
             """)
 
-# Açılır menüleri salt-okunur kilitle ve gerekiyorsa sayfayı en yukarı kaydır
-sayfa_araclari_calistir(bool(st.session_state.pop("yukari_kaydir", False)))
+# Aşama veya sayfa geçişi yapıldıysa pencereyi en yukarı al
+if st.session_state.pop("yukari_kaydir", False):
+    sayfayi_yukari_kaydir()
