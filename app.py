@@ -1,7 +1,7 @@
 import html
 import random
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -32,6 +32,25 @@ st.set_page_config(
 
 DEFAULT_LFSR_HEX = "A3F19C4E7B20D58614E9B3C2705A8D6F"
 
+# 128-bit LFSR kaydırmasında çapraz eşleşen 15 byte için yüksek kontrastlı renk paleti
+SHIFT_PALETTE: List[Tuple[str, str, str]] = [
+    ("#F87171", "rgba(248,113,113,0.16)", "#FECACA"),  # 0: Mercan
+    ("#FB923C", "rgba(251,146,60,0.16)", "#FED7AA"),   # 1: Turuncu
+    ("#FBBF24", "rgba(251,191,36,0.16)", "#FEF08A"),   # 2: Kehribar
+    ("#A3E635", "rgba(163,230,53,0.16)", "#D9F99D"),   # 3: Fıstık
+    ("#2DD4BF", "rgba(45,212,191,0.16)", "#99F6E4"),   # 4: Turkuaz
+    ("#38BDF8", "rgba(56,189,248,0.16)", "#BAE6FD"),   # 5: Gök Mavisi
+    ("#60A5FA", "rgba(96,165,250,0.16)", "#BFDBFE"),   # 6: Mavi
+    ("#818CF8", "rgba(129,140,248,0.16)", "#C7D2FE"),  # 7: İndigo
+    ("#E879F9", "rgba(232,121,249,0.16)", "#F5D0FE"),  # 8: Fuşya
+    ("#F472B6", "rgba(244,114,182,0.16)", "#FBCFE8"),  # 9: Pembe
+    ("#FB7185", "rgba(251,113,133,0.16)", "#FECDD3"),  # 10: Gül
+    ("#F59E0B", "rgba(245,158,11,0.16)", "#FDE68A"),   # 11: Altın
+    ("#4ADE80", "rgba(74,222,128,0.16)", "#BBF7D0"),   # 12: Nane
+    ("#22D3EE", "rgba(34,211,238,0.16)", "#A5F3FC"),   # 13: Camgöbeği
+    ("#C084FC", "rgba(192,132,252,0.16)", "#E9D5FF"),  # 14: Leylak
+]
+
 DEFAULT_STATE: Dict[str, Any] = {
     "aktif_sayfa": "metin",
     "aktif_asama": 1,
@@ -51,7 +70,8 @@ DEFAULT_STATE: Dict[str, Any] = {
     "enc_sub_idx": 0,
     "dec_stage_idx": 0,
     "dec_sub_idx": 0,
-    "inspect_cell": "(0, 0)",
+    "inspect_r": 0,
+    "inspect_c": 0,
 }
 
 for _r in range(4):
@@ -117,56 +137,25 @@ def tek_bit_boz_anahtar() -> None:
             pass
 
 
-def lfsr_adim_degistir(delta: int, toplam_anahtar: int) -> None:
-    k_idx = int(st.session_state["lfsr_key_idx"])
-    b_idx = int(st.session_state["lfsr_byte_idx"]) + delta
-    if b_idx >= 16:
-        b_idx = 0
-        k_idx = (k_idx + 1) % toplam_anahtar
-    elif b_idx < 0:
-        b_idx = 15
-        k_idx = (k_idx - 1) % toplam_anahtar
-    st.session_state["lfsr_key_idx"] = k_idx
-    st.session_state["lfsr_byte_idx"] = b_idx
+def lfsr_hucre_sec(r: int, c: int) -> None:
+    st.session_state["lfsr_byte_idx"] = r * 4 + c
 
 
-def lfsr_anahtar_sec(k_idx: int) -> None:
-    st.session_state["lfsr_key_idx"] = k_idx
+def lfsr_anahtar_degisti() -> None:
     st.session_state["lfsr_byte_idx"] = 0
 
 
-def journey_step(yon: str, delta: int, tur_sayisi: int) -> None:
-    s_key = f"{yon}_stage_idx"
-    sub_key = f"{yon}_sub_idx"
-    toplam_asama = tur_sayisi + 2  # 0: İlk, 1..R: Turlar, R+1: Son
-    s_idx = int(st.session_state[s_key])
-    sub_idx = int(st.session_state[sub_key])
-
-    is_round = 1 <= s_idx <= tur_sayisi
-    if delta > 0:
-        if is_round and sub_idx < 2:
-            sub_idx += 1
-        else:
-            s_idx = (s_idx + 1) % toplam_asama
-            sub_idx = 0
-    else:
-        if is_round and sub_idx > 0:
-            sub_idx -= 1
-        else:
-            s_idx = (s_idx - 1) % toplam_asama
-            sub_idx = 2 if (1 <= s_idx <= tur_sayisi) else 0
-
-    st.session_state[s_key] = s_idx
-    st.session_state[sub_key] = sub_idx
-
-
-def journey_stage_sec(yon: str, s_idx: int) -> None:
-    st.session_state[f"{yon}_stage_idx"] = s_idx
+def journey_asama_degisti(yon: str) -> None:
     st.session_state[f"{yon}_sub_idx"] = 0
 
 
 def journey_sub_sec(yon: str, sub_idx: int) -> None:
     st.session_state[f"{yon}_sub_idx"] = sub_idx
+
+
+def hucre_sec(r: int, c: int) -> None:
+    st.session_state["inspect_r"] = r
+    st.session_state["inspect_c"] = c
 
 
 def hucrelerden_matris_oku() -> Tuple[Optional[Matris4x4], Optional[str]]:
@@ -203,12 +192,6 @@ def byte_etiketleri_olustur(metin: str, tamamlanmis: bytes) -> List[str]:
     return etiketler
 
 
-def hucre_koordinati_coz(etiket: str) -> Tuple[int, int]:
-    temiz = etiket.strip().strip("()")
-    parcalar = [p.strip() for p in temiz.split(",")]
-    return int(parcalar[0]), int(parcalar[1])
-
-
 def sayfayi_yukari_kaydir() -> None:
     """Aşama veya sekme değiştiğinde ana sayfayı doğrudan en tepeye alır."""
     nonce = time.time_ns()
@@ -239,7 +222,7 @@ def sayfayi_yukari_kaydir() -> None:
 
 
 # =============================================================================
-# ÖZEL CSS — SIFIR BOŞLUK, SIFIR ÜST ÜSTE BİNME, NET OKUNAKLILIK
+# ÖZEL CSS — TIKLANABİLİR MATRİS HÜCRELERİ, ÇAPRAZ LFSR RENKLERİ, SIFIR BOŞLUK
 # =============================================================================
 
 CUSTOM_CSS = """
@@ -299,8 +282,11 @@ h1, h2, h3, h4, h5 {
     border-right: 1px solid rgba(56, 189, 248, 0.22) !important;
 }
 
-/* Gizli scroll iframe'inin boşluk bırakmasını engelle */
-[data-testid="stElementContainer"]:has(iframe[height="0"]) {
+/* Gizli işaretçiler ve 0px scroll iframe boşluk bırakmasın */
+[data-testid="stElementContainer"]:has(iframe[height="0"]),
+[data-testid="stElementContainer"]:has(.mat-bracket-marker),
+[data-testid="stElementContainer"]:has(.cmat-marker),
+[data-testid="stElementContainer"]:has(.eq-strip-marker) {
     height: 0 !important;
     min-height: 0 !important;
     margin: 0 !important;
@@ -308,15 +294,7 @@ h1, h2, h3, h4, h5 {
     overflow: hidden !important;
 }
 
-/* Sol Menüde Gerçek 4x4 Matris Çerçevesi */
-[data-testid="stElementContainer"]:has(.mat-bracket-marker) {
-    height: 0 !important;
-    min-height: 0 !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    overflow: hidden !important;
-}
-
+/* Sol Menüde Gerçek 4x4 Matris Giriş Çerçevesi */
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .mat-bracket-marker) {
     background: rgba(6, 12, 24, 0.78);
     border-left: 3.5px solid #FB7185;
@@ -355,9 +333,132 @@ h1, h2, h3, h4, h5 {
     border: 1.5px solid rgba(251, 113, 133, 0.35) !important;
 }
 
-[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .mat-bracket-marker) .stTextInput input:focus {
+/* Etkileşimli Denklem Şeridi Kapsayıcısı */
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .eq-strip-marker) {
+    background: rgba(7, 12, 24, 0.88);
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    border-radius: 16px;
+    padding: 16px 14px;
+    margin: 8px 0 12px 0;
+}
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .eq-strip-marker) > [data-testid="stHorizontalBlock"] {
+    align-items: center !important;
+}
+
+/* Doğrudan Tıklanabilir 4x4 Matris Kartı */
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-marker) {
+    background: linear-gradient(160deg, #13203A 0%, #0D1629 100%);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    border-top: 3.5px solid #22D3EE;
+    border-radius: 14px;
+    padding: 10px 12px 12px 12px;
+    gap: 5px !important;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+}
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-acc-sky) { border-top-color: #38BDF8; }
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-acc-amber) { border-top-color: #FBBF24; }
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-acc-emerald) { border-top-color: #34D399; }
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-acc-indigo) { border-top-color: #A78BFA; }
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-acc-rose) { border-top-color: #FB7185; }
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-acc-cyan) { border-top-color: #22D3EE; }
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-marker) [data-testid="stHorizontalBlock"] {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 5px !important;
+    padding: 0 6px !important;
+    border-left: 3px solid rgba(56, 189, 248, 0.65);
+    border-right: 3px solid rgba(56, 189, 248, 0.65);
+}
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-acc-amber) [data-testid="stHorizontalBlock"] {
+    border-left-color: #FBBF24; border-right-color: #FBBF24;
+}
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-acc-emerald) [data-testid="stHorizontalBlock"] {
+    border-left-color: #34D399; border-right-color: #34D399;
+}
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-acc-indigo) [data-testid="stHorizontalBlock"] {
+    border-left-color: #A78BFA; border-right-color: #A78BFA;
+}
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-acc-rose) [data-testid="stHorizontalBlock"] {
+    border-left-color: #FB7185; border-right-color: #FB7185;
+}
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-marker) [data-testid="stColumn"] {
+    width: 100% !important;
+    min-width: 0 !important;
+    flex: unset !important;
+}
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-marker) .stButton > button {
+    width: 100% !important;
+    min-height: 36px !important;
+    height: 36px !important;
+    padding: 2px 0 !important;
+    border-radius: 7px !important;
+    font-family: 'JetBrains Mono', monospace !important;
+    font-size: 0.88rem !important;
+    font-weight: 800 !important;
+    line-height: 1 !important;
+    box-shadow: none !important;
+}
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-marker) .stButton > button[kind="secondary"] {
+    background: rgba(15, 23, 42, 0.94) !important;
+    color: #F1F5F9 !important;
+    border: 1px solid rgba(148, 163, 184, 0.25) !important;
+}
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-marker) .stButton > button[kind="secondary"]:hover {
+    background: rgba(34, 211, 238, 0.18) !important;
     border-color: #22D3EE !important;
-    box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.28) !important;
+    color: #FFFFFF !important;
+    transform: translateY(-1px);
+}
+
+/* Aktif tıklanan hücre vurgusu (Varsayılan: Camgöbeği) */
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-marker) .stButton > button[kind="primary"] {
+    background: #22D3EE !important;
+    color: #04101F !important;
+    border: 1.5px solid #FFFFFF !important;
+    box-shadow: 0 0 12px rgba(34, 211, 238, 0.65) !important;
+}
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-hi-rose) .stButton > button[kind="primary"] {
+    background: rgba(251, 113, 133, 0.35) !important;
+    color: #FFF1F2 !important;
+    border: 1.5px solid #FB7185 !important;
+    box-shadow: 0 0 10px rgba(251, 113, 133, 0.4) !important;
+}
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-hi-emerald) .stButton > button[kind="primary"] {
+    background: rgba(52, 211, 153, 0.32) !important;
+    color: #ECFDF5 !important;
+    border: 1.5px solid #34D399 !important;
+    box-shadow: 0 0 10px rgba(52, 211, 153, 0.4) !important;
+}
+
+.cmat-hdr {
+    text-align: center;
+    margin-bottom: 4px;
+}
+
+.eq-op-mid {
+    text-align: center;
+    font-size: 1.9rem;
+    font-weight: 800;
+    color: #67E8F9;
+    font-family: 'JetBrains Mono', monospace;
+    padding: 4px 0;
+}
+
+.click-hint {
+    font-size: 0.84rem;
+    color: #93C5FD;
+    font-weight: 600;
+    margin: 4px 0 6px 2px;
 }
 
 .stTextInput input, .stTextArea textarea, div[data-baseweb="select"] > div {
@@ -542,7 +643,7 @@ h1, h2, h3, h4, h5 {
 
 .flow-line { stroke-dasharray: 8 6; animation: flowDash 1.1s linear infinite; }
 
-/* Geniş, Net Yatay Matris Denklem Şeridi */
+/* Statik 4x4 Matris Kartları (A x A^-1 = I4 için) */
 .eq-strip {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
     gap: 16px; background: rgba(7, 12, 24, 0.88);
@@ -570,7 +671,7 @@ h1, h2, h3, h4, h5 {
     padding: 2px 10px; margin-bottom: 5px;
 }
 
-.mat-title { font-size: 0.9rem; font-weight: 800; color: #F8FAFC; margin-bottom: 8px; }
+.mat-title { font-size: 0.9rem; font-weight: 800; color: #F8FAFC; margin-bottom: 6px; }
 
 .mat4-grid {
     display: inline-grid; grid-template-columns: repeat(4, 46px); gap: 5px;
@@ -585,22 +686,6 @@ h1, h2, h3, h4, h5 {
     padding: 6px 2px; border-radius: 6px; border: 1px solid rgba(148, 163, 184, 0.22);
 }
 
-.mat-cell-hi {
-    background: #22D3EE !important; color: #04101F !important;
-    border-color: #FFFFFF !important;
-    box-shadow: 0 0 12px rgba(34, 211, 238, 0.75);
-}
-
-.mat-cell-row {
-    background: rgba(251, 113, 133, 0.32) !important; color: #FFE4E6 !important;
-    border-color: #FB7185 !important;
-}
-
-.mat-cell-col {
-    background: rgba(52, 211, 153, 0.28) !important; color: #D1FAE5 !important;
-    border-color: #34D399 !important;
-}
-
 /* Alt Alta Hizalı 8-Bit XOR Büyüteç Kutusu */
 .zoom-box {
     background: linear-gradient(155deg, #101C34 0%, #091224 100%);
@@ -608,13 +693,8 @@ h1, h2, h3, h4, h5 {
     padding: 16px 20px; margin: 10px 0 14px 0;
 }
 
-.zoom-title {
-    font-size: 0.98rem; font-weight: 800; color: #FFFFFF; margin-bottom: 6px;
-}
-
-.zoom-rule {
-    font-size: 0.85rem; color: #CBD5E1; margin-bottom: 12px;
-}
+.zoom-title { font-size: 0.98rem; font-weight: 800; color: #FFFFFF; margin-bottom: 6px; }
+.zoom-rule { font-size: 0.85rem; color: #CBD5E1; margin-bottom: 12px; }
 
 .xor-stack {
     display: flex; flex-direction: column; gap: 8px;
@@ -628,13 +708,9 @@ h1, h2, h3, h4, h5 {
     justify-content: space-between; gap: 10px;
 }
 
-.xor-meta {
-    display: flex; align-items: center; gap: 10px; min-width: 235px;
-}
-
+.xor-meta { display: flex; align-items: center; gap: 10px; min-width: 235px; }
 .xor-lbl { font-size: 0.84rem; font-weight: 800; color: #E2E8F0; min-width: 145px; }
 .xor-val { font-size: 0.88rem; font-weight: 800; }
-
 .bit-row { display: inline-flex; gap: 5px; }
 
 .bb {
@@ -651,7 +727,7 @@ h1, h2, h3, h4, h5 {
     margin: 2px 0;
 }
 
-/* LFSR Sade Görsel Akış */
+/* LFSR Çapraz Renk Eşleşmeli Yazmaç Şeridi */
 .lfsr-card {
     background: rgba(8, 14, 27, 0.92); border: 1px solid rgba(56, 189, 248, 0.3);
     border-radius: 16px; padding: 16px 18px; margin: 10px 0;
@@ -664,43 +740,48 @@ h1, h2, h3, h4, h5 {
 
 .reg-strip {
     display: grid; grid-template-columns: repeat(16, minmax(0, 1fr));
-    gap: 4px; margin-bottom: 8px;
+    gap: 5px; margin-bottom: 6px;
+}
+
+.diag-arrows {
+    display: grid; grid-template-columns: repeat(16, minmax(0, 1fr));
+    gap: 5px; margin: 2px 0 8px 0; text-align: center;
+    font-family: 'JetBrains Mono', monospace; font-size: 1rem; font-weight: 800;
 }
 
 @media (max-width: 960px) {
     .reg-strip { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+    .diag-arrows { display: none; }
 }
 @media (max-width: 520px) {
     .reg-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 .reg-box {
-    background: #0F172A; border: 1px solid #334155; border-radius: 7px;
-    padding: 5px 2px; text-align: center; font-family: 'JetBrains Mono', monospace;
+    border-radius: 8px; padding: 6px 2px; text-align: center;
+    font-family: 'JetBrains Mono', monospace;
 }
 .reg-box-out {
-    background: rgba(16, 185, 129, 0.24); border: 1.5px solid #34D399;
-    box-shadow: 0 0 10px rgba(16, 185, 129, 0.35);
+    background: rgba(16, 185, 129, 0.28); border: 2px dashed #10B981;
+    box-shadow: 0 0 12px rgba(16, 185, 129, 0.4);
 }
 .reg-box-new {
-    background: rgba(167, 139, 250, 0.25); border: 1.5px solid #A78BFA;
-    box-shadow: 0 0 10px rgba(167, 139, 250, 0.35);
+    background: rgba(168, 85, 247, 0.28); border: 2px dashed #C084FC;
+    box-shadow: 0 0 12px rgba(168, 85, 247, 0.42);
 }
-.reg-idx { display: block; font-size: 0.62rem; color: #94A3B8; font-weight: 700; }
-.reg-hex { font-size: 0.86rem; color: #FFFFFF; font-weight: 800; }
-.reg-box-out .reg-hex { color: #6EE7B7; }
-.reg-box-new .reg-hex { color: #DDD6FE; }
+.reg-idx { display: block; font-size: 0.62rem; color: #CBD5E1; font-weight: 700; margin-bottom: 2px; }
+.reg-hex { font-size: 0.88rem; font-weight: 800; }
 
 .shift-note {
-    text-align: center; background: rgba(251, 191, 36, 0.12);
-    border: 1px dashed rgba(251, 191, 36, 0.5); color: #FEF08A;
-    border-radius: 10px; padding: 7px 12px; margin: 8px 0 12px 0;
-    font-size: 0.84rem; font-weight: 700;
+    text-align: center; background: rgba(251, 191, 36, 0.11);
+    border: 1px dashed rgba(251, 191, 36, 0.45); color: #FEF08A;
+    border-radius: 10px; padding: 7px 12px; margin: 6px 0 10px 0;
+    font-size: 0.83rem; font-weight: 700;
 }
 
 .filter-cards {
     display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 10px; margin: 12px 0;
+    gap: 10px; margin-top: 12px;
 }
 
 .fstep {
@@ -710,6 +791,18 @@ h1, h2, h3, h4, h5 {
 .fstep-lbl { font-size: 0.76rem; font-weight: 800; color: var(--fc, #38BDF8); margin-bottom: 4px; text-transform: uppercase; }
 .fstep-main { font-family: 'JetBrains Mono', monospace; font-size: 0.96rem; font-weight: 800; color: #FFFFFF; }
 .fstep-sub { font-size: 0.78rem; color: #CBD5E1; margin-top: 3px; }
+
+/* Şema Lejantı */
+.arch-legend {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 8px; margin-top: 12px; padding-top: 10px;
+    border-top: 1px solid rgba(148, 163, 184, 0.2);
+    font-size: 0.82rem; color: #CBD5E1;
+}
+.arch-leg-item {
+    background: rgba(8, 14, 27, 0.75); border: 1px solid rgba(148, 163, 184, 0.18);
+    border-radius: 9px; padding: 7px 10px;
+}
 
 /* 16-Byte Blok Görünümü */
 .block-strip { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
@@ -755,7 +848,7 @@ render_html(CUSTOM_CSS)
 
 
 # =============================================================================
-# GÖRSEL BİLEŞENLER (SAF STREAMLIT — SIFIR IFRAME, SIFIR TAŞMA)
+# GÖRSEL BİLEŞENLER
 # =============================================================================
 
 def render_step_header(rozet: str, baslik: str, alt_bilgi: str, renk: str, bg_rgba: str) -> None:
@@ -780,30 +873,59 @@ def render_step_connector(etiket: str = "▼ Sonraki Adıma Geçiş") -> None:
     """)
 
 
-def mat4_card(
+def render_clickable_mat4_card(
     baslik: str,
     kaynak: str,
     M: Matris4x4,
-    renk: str = "#22D3EE",
-    bicim: str = "hex",
+    accent_name: str,
+    accent_hex: str,
+    bicim: str,
+    card_key: str,
     hi_cell: Optional[Tuple[int, int]] = None,
     hi_row: Optional[int] = None,
     hi_col: Optional[int] = None,
-) -> str:
+    hi_style: str = "cyan",
+    on_click_fn: Callable[[int, int], None] = hucre_sec,
+    transpose_click: bool = False,
+) -> None:
+    """Her hücresi doğrudan tıklanabilen 4x4 matris kartı."""
+    hi_cls = f" cmat-hi-{hi_style}" if hi_style in ("rose", "emerald") else ""
+    with st.container():
+        render_html(f'<div class="cmat-marker cmat-acc-{accent_name}{hi_cls}"></div>')
+        render_html(
+            f'<div class="cmat-hdr">'
+            f'<div class="mat-src" style="--mat-accent:{accent_hex};">{kaynak}</div>'
+            f'<div class="mat-title">{baslik}</div>'
+            f'</div>'
+        )
+        for r in range(4):
+            cols = st.columns(4, gap="small")
+            for c in range(4):
+                v = M[r][c]
+                txt = f"{v:02X}" if bicim == "hex" else str(v)
+                is_hi = (
+                    (hi_cell == (r, c))
+                    or (hi_row is not None and r == hi_row)
+                    or (hi_col is not None and c == hi_col)
+                )
+                target_r, target_c = (c, r) if transpose_click else (r, c)
+                cols[c].button(
+                    txt,
+                    key=f"cmat_{card_key}_{r}_{c}",
+                    type="primary" if is_hi else "secondary",
+                    use_container_width=True,
+                    on_click=on_click_fn,
+                    args=(target_r, target_c),
+                )
+
+
+def mat4_static_card(baslik: str, kaynak: str, M: Matris4x4, renk: str = "#22D3EE", bicim: str = "hex") -> str:
     cells: List[str] = []
     for r in range(4):
         for c in range(4):
             v = M[r][c]
             txt = f"{v:02X}" if bicim == "hex" else str(v)
-            if hi_cell == (r, c):
-                cls = "mat-cell mat-cell-hi"
-            elif hi_row is not None and r == hi_row:
-                cls = "mat-cell mat-cell-row"
-            elif hi_col is not None and c == hi_col:
-                cls = "mat-cell mat-cell-col"
-            else:
-                cls = "mat-cell"
-            cells.append(f'<div class="{cls}">{txt}</div>')
+            cells.append(f'<div class="mat-cell">{txt}</div>')
     return (
         f'<div class="mat-card" style="--mat-accent:{renk};">'
         f'<div class="mat-src">{kaynak}</div>'
@@ -813,7 +935,7 @@ def mat4_card(
     )
 
 
-def render_eq_strip(ogeler: List[str]) -> None:
+def render_eq_strip_static(ogeler: List[str]) -> None:
     parcalar: List[str] = []
     for o in ogeler:
         if o.startswith("<div"):
@@ -864,52 +986,154 @@ def render_vertical_xor_card(
     """)
 
 
-def render_pipeline_svg(tur_sayisi: int) -> None:
+def render_full_system_schematic(tur_sayisi: int) -> None:
+    """
+    Ders kitabı blok diyagramı formatında (durum kutuları, geri besleme döngüleri,
+    dairesel f_s / f / XOR operatörleri) tüm KMH-128 sistem mimarisi şeması.
+    """
     svg = f"""
-    <div class="glass-card" style="padding:14px 16px 10px 16px;">
-    <svg viewBox="0 0 960 142" width="100%" xmlns="http://www.w3.org/2000/svg" style="font-family:'Plus Jakarta Sans',sans-serif;">
+    <div class="glass-card" style="padding:16px 18px 14px 18px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+    <span style="font-size:1.02rem;font-weight:800;color:#FFFFFF;">📐 KMH-128 Tam Sistem Mimarisi (Anahtar Üreteci + CBC + {tur_sayisi} Tur)</span>
+    <span class="pill pill-cyan">Şifre Çözme: Ters Sıra · A⁻¹ · InvSBox</span>
+    </div>
+    <svg viewBox="0 0 980 400" width="100%" xmlns="http://www.w3.org/2000/svg" style="font-family:'Plus Jakarta Sans',sans-serif;">
     <defs>
-    <marker id="arrFlow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <marker id="arrSky" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
     <path d="M 0 1 L 10 5 L 0 9 z" fill="#38BDF8"/>
     </marker>
-    <linearGradient id="gPanel" x1="0" y1="0" x2="1" y2="1">
-    <stop offset="0%" stop-color="#172554" stop-opacity="0.55"/>
-    <stop offset="100%" stop-color="#0B1220" stop-opacity="0.92"/>
-    </linearGradient>
+    <marker id="arrAmb" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 0 1 L 10 5 L 0 9 z" fill="#FBBF24"/>
+    </marker>
+    <marker id="arrInd" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 0 1 L 10 5 L 0 9 z" fill="#A78BFA"/>
+    </marker>
+    <marker id="arrRose" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 0 1 L 10 5 L 0 9 z" fill="#FB7185"/>
+    </marker>
+    <marker id="arrEm" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 0 1 L 10 5 L 0 9 z" fill="#34D399"/>
+    </marker>
     </defs>
 
-    <rect x="294" y="10" width="464" height="118" rx="16" fill="url(#gPanel)" stroke="#38BDF8" stroke-dasharray="7 5" stroke-width="1.6" stroke-opacity="0.72"/>
-    <text x="526" y="31" fill="#A5F3FC" font-size="12.5" font-weight="800" text-anchor="middle" letter-spacing="0.4">TEKRARLANAN ŞİFRELEME TURU (r = 1 .. {tur_sayisi})</text>
+    <!-- ========================================================= -->
+    <!-- ÜST BÖLÜM: 128-BİT FİLTRELİ LFSR ANAHTAR ÜRETECİ          -->
+    <!-- ========================================================= -->
+    <rect x="20" y="10" width="520" height="174" rx="14" fill="#0B1325" stroke="#FBBF24" stroke-dasharray="6 4" stroke-width="1.4" stroke-opacity="0.72"/>
+    <text x="280" y="30" fill="#FEF08A" font-size="11.5" font-weight="800" text-anchor="middle" letter-spacing="0.5">ANAHTAR ÜRETECİ: 128-BİT DOĞRUSAL OLMAYAN FİLTRELİ LFSR</text>
 
-    <rect x="8" y="46" width="118" height="62" rx="12" fill="#0F172A" stroke="#94A3B8" stroke-width="1.8"/>
-    <text x="67" y="72" fill="#FFFFFF" font-size="13" font-weight="800" text-anchor="middle">Açık Blok Pᵢ</text>
-    <text x="67" y="93" fill="#CBD5E1" font-size="10.8" font-weight="600" text-anchor="middle">4×4 (128-bit)</text>
-    <line class="flow-line" x1="126" y1="77" x2="152" y2="77" stroke="#38BDF8" stroke-width="2.4" marker-end="url(#arrFlow)"/>
+    <!-- σ_0 Başlangıç Anahtarı -->
+    <rect x="396" y="45" width="124" height="38" rx="9" fill="#2E1065" stroke="#A78BFA" stroke-width="1.6"/>
+    <text x="458" y="62" fill="#FFFFFF" font-size="11.5" font-weight="800" text-anchor="middle">σ₀ (128-bit)</text>
+    <text x="458" y="76" fill="#DDD6FE" font-size="9.5" font-weight="600" text-anchor="middle">Başlangıç Anahtarı</text>
+    <line x1="396" y1="64" x2="346" y2="64" stroke="#A78BFA" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arrInd)"/>
 
-    <rect x="156" y="46" width="118" height="62" rx="12" fill="#172554" stroke="#60A5FA" stroke-width="1.8"/>
-    <text x="215" y="72" fill="#EFF6FF" font-size="12.5" font-weight="800" text-anchor="middle">CBC XOR</text>
-    <text x="215" y="93" fill="#BAE6FD" font-size="10.8" font-weight="600" text-anchor="middle">IV / Cᵢ₋₁ (16B)</text>
-    <line class="flow-line" x1="274" y1="77" x2="306" y2="77" stroke="#38BDF8" stroke-width="2.4" marker-end="url(#arrFlow)"/>
+    <!-- σ_r Durum Yazmacı Kutusu -->
+    <rect x="224" y="42" width="116" height="44" rx="8" fill="#172554" stroke="#FBBF24" stroke-width="2"/>
+    <text x="282" y="63" fill="#FFFFFF" font-size="15" font-weight="800" text-anchor="middle" font-style="italic">σᵣ</text>
+    <text x="282" y="79" fill="#BAE6FD" font-size="9.5" font-weight="700" text-anchor="middle">128-bit (B₁..B₁₆)</text>
 
-    <rect x="310" y="46" width="128" height="62" rx="12" fill="#2E1065" stroke="#A78BFA" stroke-width="1.8"/>
-    <text x="374" y="72" fill="#F5F3FF" font-size="12.5" font-weight="800" text-anchor="middle">1. XOR Kᵣ</text>
-    <text x="374" y="93" fill="#DDD6FE" font-size="10.6" font-weight="600" text-anchor="middle">128b Filtreli LFSR</text>
-    <line class="flow-line" x1="438" y1="77" x2="458" y2="77" stroke="#38BDF8" stroke-width="2.4" marker-end="url(#arrFlow)"/>
+    <!-- σ_r -> f dikey hattı -->
+    <line x1="282" y1="86" x2="282" y2="127" stroke="#FBBF24" stroke-width="2" marker-end="url(#arrAmb)"/>
+    <circle cx="282" cy="105" r="4" fill="#FBBF24"/>
 
-    <rect x="462" y="46" width="124" height="62" rx="12" fill="#064E3B" stroke="#34D399" stroke-width="1.8"/>
-    <text x="524" y="72" fill="#ECFDF5" font-size="12.5" font-weight="800" text-anchor="middle">2. S-Kutusu</text>
-    <text x="524" y="93" fill="#A7F3D0" font-size="10.8" font-weight="600" text-anchor="middle">AES Karıştırma</text>
-    <line class="flow-line" x1="586" y1="77" x2="606" y2="77" stroke="#38BDF8" stroke-width="2.4" marker-end="url(#arrFlow)"/>
+    <!-- Geri besleme kolu: dot -> f_s -> σ_{r+1} -> σ_r -->
+    <line x1="282" y1="105" x2="170" y2="105" stroke="#FBBF24" stroke-width="2" marker-end="url(#arrAmb)"/>
+    <circle cx="146" cy="105" r="20" fill="#1E1B4B" stroke="#FBBF24" stroke-width="2"/>
+    <text x="146" y="110" fill="#FEF08A" font-size="14" font-weight="800" text-anchor="middle" font-style="italic">fₛ</text>
+    <text x="146" y="140" fill="#CBD5E1" font-size="9.5" font-weight="700" text-anchor="middle">x¹²⁸+x²⁹+x²⁷+x²+1</text>
 
-    <rect x="610" y="46" width="134" height="62" rx="12" fill="#4C0519" stroke="#FB7185" stroke-width="1.8"/>
-    <text x="677" y="72" fill="#FFF1F2" font-size="12.5" font-weight="800" text-anchor="middle">3. (A·S)ᵀ</text>
-    <text x="677" y="93" fill="#FECDD3" font-size="10.8" font-weight="600" text-anchor="middle">GF(2⁸) 4×4 Hill</text>
-    <line class="flow-line" x1="744" y1="77" x2="788" y2="77" stroke="#38BDF8" stroke-width="2.4" marker-end="url(#arrFlow)"/>
+    <polyline points="146,85 146,64 218,64" fill="none" stroke="#FBBF24" stroke-width="2" marker-end="url(#arrAmb)"/>
+    <text x="176" y="56" fill="#FEF08A" font-size="12" font-weight="800" text-anchor="middle" font-style="italic">σᵣ₊₁</text>
 
-    <rect x="792" y="46" width="158" height="62" rx="12" fill="#083344" stroke="#22D3EE" stroke-width="2.2"/>
-    <text x="871" y="72" fill="#ECFEFF" font-size="12.5" font-weight="800" text-anchor="middle">Son XOR K_{tur_sayisi + 1}</text>
-    <text x="871" y="93" fill="#A5F3FC" font-size="10.8" font-weight="700" text-anchor="middle">→ Şifreli Blok Cᵢ</text>
+    <!-- Doğrusal Olmayan Filtre Dairesi f -->
+    <circle cx="282" cy="150" r="20" fill="#1E1B4B" stroke="#A78BFA" stroke-width="2"/>
+    <text x="282" y="155" fill="#FFFFFF" font-size="15" font-weight="800" text-anchor="middle" font-style="italic">f</text>
+    <text x="196" y="173" fill="#DDD6FE" font-size="9.5" font-weight="700" text-anchor="middle">SBox(B₁) ⊕ SBox(B₁₆)</text>
+
+    <!-- f -> K_r (aşağı Tur ⊕'ya) -->
+    <line class="flow-line" x1="282" y1="170" x2="282" y2="236" stroke="#A78BFA" stroke-width="2.2" marker-end="url(#arrInd)"/>
+    <rect x="290" y="190" width="76" height="20" rx="5" fill="#1E1B4B" stroke="#A78BFA" stroke-width="1"/>
+    <text x="328" y="204" fill="#E0E7FF" font-size="10.5" font-weight="800" text-anchor="middle">Kᵣ (4×4)</text>
+
+    <!-- f -> K_{R+1} (sağa Son Beyazlatma ⊕'ya) -->
+    <polyline class="flow-line" points="302,150 784,150 784,236" fill="none" stroke="#A78BFA" stroke-width="2.2" marker-end="url(#arrInd)"/>
+    <rect x="646" y="138" width="114" height="22" rx="6" fill="#1E1B4B" stroke="#A78BFA" stroke-width="1"/>
+    <text x="703" y="153" fill="#E0E7FF" font-size="10.5" font-weight="800" text-anchor="middle">Son Anahtar K_{tur_sayisi + 1}</text>
+
+    <!-- ========================================================= -->
+    <!-- ALT BÖLÜM: CBC ZİNCİRLEME VE R TURLU ŞİFRELEME            -->
+    <!-- ========================================================= -->
+
+    <!-- Açık Metin P_i -->
+    <rect x="20" y="238" width="98" height="48" rx="10" fill="#0F172A" stroke="#38BDF8" stroke-width="2"/>
+    <text x="69" y="259" fill="#FFFFFF" font-size="13.5" font-weight="800" text-anchor="middle" font-style="italic">Pᵢ</text>
+    <text x="69" y="276" fill="#BAE6FD" font-size="9.5" font-weight="700" text-anchor="middle">Açık Blok (128b)</text>
+    <line class="flow-line" x1="118" y1="262" x2="146" y2="262" stroke="#38BDF8" stroke-width="2.2" marker-end="url(#arrSky)"/>
+
+    <!-- CBC XOR Dairesi -->
+    <circle cx="168" cy="262" r="18" fill="#172554" stroke="#38BDF8" stroke-width="2"/>
+    <text x="168" y="268" fill="#FFFFFF" font-size="18" font-weight="800" text-anchor="middle">⊕</text>
+    <text x="168" y="236" fill="#7DD3FC" font-size="9.5" font-weight="800" text-anchor="middle">CBC</text>
+    <line class="flow-line" x1="186" y1="262" x2="258" y2="262" stroke="#38BDF8" stroke-width="2.2" marker-end="url(#arrSky)"/>
+
+    <!-- Tekrarlanan Tur Kutusu (r = 1 .. R) -->
+    <rect x="220" y="218" width="504" height="104" rx="14" fill="rgba(15,23,42,0.72)" stroke="#38BDF8" stroke-dasharray="6 4" stroke-width="1.5"/>
+    <text x="530" y="234" fill="#67E8F9" font-size="11" font-weight="800" text-anchor="middle">TEKRARLANAN ŞİFRELEME TURU (r = 1 .. {tur_sayisi})</text>
+
+    <!-- 1. Tur Anahtarı XOR -->
+    <circle cx="282" cy="262" r="18" fill="#2E1065" stroke="#A78BFA" stroke-width="2"/>
+    <text x="282" y="268" fill="#FFFFFF" font-size="18" font-weight="800" text-anchor="middle">⊕</text>
+    <line class="flow-line" x1="300" y1="262" x2="342" y2="262" stroke="#38BDF8" stroke-width="2.2" marker-end="url(#arrSky)"/>
+
+    <!-- 2. AES S-Kutusu -->
+    <rect x="348" y="240" width="114" height="44" rx="9" fill="#064E3B" stroke="#34D399" stroke-width="2"/>
+    <text x="405" y="260" fill="#FFFFFF" font-size="12.5" font-weight="800" text-anchor="middle">AES S-Kutusu</text>
+    <text x="405" y="275" fill="#A7F3D0" font-size="9.5" font-weight="600" text-anchor="middle">Karıştırma (S)</text>
+    <line class="flow-line" x1="462" y1="262" x2="504" y2="262" stroke="#38BDF8" stroke-width="2.2" marker-end="url(#arrSky)"/>
+
+    <!-- 3. GF(2^8) Hill + Transpoz -->
+    <rect x="510" y="240" width="144" height="44" rx="9" fill="#4C0519" stroke="#FB7185" stroke-width="2"/>
+    <text x="582" y="260" fill="#FFFFFF" font-size="12.5" font-weight="800" text-anchor="middle">Hill (A ⊗ S)ᵀ</text>
+    <text x="582" y="275" fill="#FECDD3" font-size="9.5" font-weight="600" text-anchor="middle">GF(2⁸) mod 0x11B</text>
+
+    <!-- Hill Anahtar Matrisi A Girişi -->
+    <rect x="524" y="332" width="116" height="28" rx="7" fill="#4C0519" stroke="#FB7185" stroke-width="1.5"/>
+    <text x="582" y="350" fill="#FFE4E6" font-size="10.5" font-weight="800" text-anchor="middle">Matris A (4×4)</text>
+    <line x1="582" y1="332" x2="582" y2="290" stroke="#FB7185" stroke-width="1.8" marker-end="url(#arrRose)"/>
+
+    <!-- Tur Döngüsü (r < R ise başa dön) -->
+    <circle cx="692" cy="262" r="4" fill="#38BDF8"/>
+    <polyline points="692,262 692,306 238,306 238,268" fill="none" stroke="#38BDF8" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrSky)"/>
+    <text x="465" y="301" fill="#7DD3FC" font-size="9.8" font-weight="800" text-anchor="middle">r &lt; {tur_sayisi} ise sonraki tura geri dön (r ← r + 1)</text>
+
+    <!-- Tur Çıkışı -> Son Beyazlatma XOR -->
+    <line class="flow-line" x1="654" y1="262" x2="760" y2="262" stroke="#38BDF8" stroke-width="2.2" marker-end="url(#arrSky)"/>
+
+    <!-- Son Beyazlatma XOR -->
+    <circle cx="784" cy="262" r="18" fill="#083344" stroke="#22D3EE" stroke-width="2.2"/>
+    <text x="784" y="268" fill="#FFFFFF" font-size="18" font-weight="800" text-anchor="middle">⊕</text>
+    <line class="flow-line" x1="802" y1="262" x2="856" y2="262" stroke="#34D399" stroke-width="2.4" marker-end="url(#arrEm)"/>
+
+    <!-- Şifreli Blok C_i -->
+    <rect x="862" y="238" width="102" height="48" rx="10" fill="#064E3B" stroke="#34D399" stroke-width="2.2"/>
+    <text x="913" y="259" fill="#FFFFFF" font-size="13.5" font-weight="800" text-anchor="middle" font-style="italic">Cᵢ</text>
+    <text x="913" y="276" fill="#A7F3D0" font-size="9.5" font-weight="700" text-anchor="middle">Şifreli Blok (128b)</text>
+
+    <!-- CBC Geri Besleme Döngüsü: C_i -> IV / C_{i-1} -> CBC XOR -->
+    <circle cx="828" cy="262" r="4" fill="#34D399"/>
+    <polyline points="828,262 828,378 386,378" fill="none" stroke="#34D399" stroke-width="2" marker-end="url(#arrEm)"/>
+    <rect x="246" y="360" width="134" height="32" rx="8" fill="#172554" stroke="#34D399" stroke-width="1.8"/>
+    <text x="313" y="380" fill="#D1FAE5" font-size="11" font-weight="800" text-anchor="middle">Gecikme: IV / Cᵢ₋₁</text>
+    <polyline points="246,376 168,376 168,286" fill="none" stroke="#34D399" stroke-width="2" marker-end="url(#arrEm)"/>
     </svg>
+
+    <div class="arch-legend">
+    <div class="arch-leg-item"><b style="color:#FEF08A;">σ₀, σᵣ, fₛ:</b> 128-bit LFSR anahtarı, iç durumu ve ilkel polinom geri beslemesi</div>
+    <div class="arch-leg-item"><b style="color:#DDD6FE;">f → Kᵣ:</b> Doğrusal olmayan S-Kutusu filtresiyle üretilen 4×4 tur anahtarları</div>
+    <div class="arch-leg-item"><b style="color:#6EE7B7;">IV / Cᵢ₋₁:</b> Her şifreli bloğu bir sonraki açık bloğa bağlayan CBC geri beslemesi</div>
+    <div class="arch-leg-item"><b style="color:#FDA4AF;">S ve (A⊗S)ᵀ:</b> AES S-Kutusu karıştırması ve GF(2⁸) üzerinde 4×4 Hill yayılması</div>
+    </div>
     </div>
     """
     render_html(svg)
@@ -917,8 +1141,8 @@ def render_pipeline_svg(tur_sayisi: int) -> None:
 
 def render_lfsr_native_section(sifreleyici: KMH128, bicim: str) -> None:
     """
-    Sade, anlaşılır ve %100 saf Streamlit tabanlı 128-Bit Filtreli LFSR gösterimi.
-    Önceki yazmaç (B1 dışarı çıkar) -> Kaydırma -> Sonraki yazmaç (B16 yeni girer) -> S-Box -> XOR -> K_r.
+    Çapraz renk eşleşmeli kaydırma şeritleri ve doğrudan tıklanabilir K_r matrisiyle
+    128-Bit Filtreli LFSR gösterimi.
     """
     toplam_anahtar = len(sifreleyici.tur_anahtarlari)
     if int(st.session_state["lfsr_key_idx"]) >= toplam_anahtar:
@@ -926,70 +1150,27 @@ def render_lfsr_native_section(sifreleyici: KMH128, bicim: str) -> None:
     if int(st.session_state["lfsr_byte_idx"]) >= 16:
         st.session_state["lfsr_byte_idx"] = 0
 
+    render_html("""
+    <div class="formula-callout">
+    <b>128-Bit Filtreli LFSR Nasıl Çalışır? (3 Basit Adım)</b><br/>
+    1. <b>Kaydırma:</b> 128-bitlik yazmaç 16 kutudan (<b>B₁..B₁₆</b>) oluşur. En soldaki <b>B₁</b> dışarı çıkar, <b>aynı renkteki tüm kutular 1 adım sola kayar</b> (B₂→B₁, B₃→B₂, …) ve en sağdaki <b>B₁₆</b>'ya geri besleme polinomundan (<i>x₁ ⊕ x₃ ⊕ x₂₈ ⊕ x₃₀</i>) yeni 8 bit girer.<br/>
+    2. <b>S-Kutusu Filtresi:</b> Doğrusallığı kırmak için dışarı çıkan <b>B₁</b> ile en sağa yeni giren <b>B₁₆</b> ayrı ayrı AES S-Kutusundan geçirilir.<br/>
+    3. <b>XOR → Anahtar Hücresi:</b> İki S-Kutusu sonucu XOR'lanarak sağdaki tur anahtarı matrisine yazılır.
+    </div>
+    """)
+
+    st.selectbox(
+        "İncelenecek Tur Anahtarı (Hücre değiştirmek için aşağıdaki K matrisinde istediğin kutuya tıkla)",
+        options=list(range(toplam_anahtar)),
+        format_func=lambda i: f"Son Anahtar K{i + 1}" if i == sifreleyici.tur_sayisi else f"Tur {i + 1} Anahtarı K{i + 1}",
+        key="lfsr_key_idx",
+        on_change=lfsr_anahtar_degisti,
+    )
+
     k_idx = int(st.session_state["lfsr_key_idx"])
     b_idx = int(st.session_state["lfsr_byte_idx"])
     r_pos, c_pos = divmod(b_idx, 4)
     k_ad = f"K{k_idx + 1} (Son)" if k_idx == sifreleyici.tur_sayisi else f"K{k_idx + 1}"
-
-    render_html("""
-    <div class="formula-callout">
-    <b>128-Bit Filtreli LFSR Nasıl Çalışır? (3 Basit Adım)</b><br/>
-    1. <b>Kaydırma:</b> 128-bitlik yazmaç 16 kutudan (<b>B₁..B₁₆</b>) oluşur. En soldaki <b>B₁</b> dışarı çıkar, diğer kutular 1 adım sola kayar ve en sağdaki <b>B₁₆</b>'ya geri besleme formülünden (<i>x₁ ⊕ x₃ ⊕ x₂₈ ⊕ x₃₀</i>) yeni 8 bit girer.<br/>
-    2. <b>S-Kutusu Filtresi:</b> Doğrusallığı kırmak için dışarı çıkan <b>B₁</b> ile en sağa yeni giren <b>B₁₆</b> ayrı ayrı AES S-Kutusundan geçirilir.<br/>
-    3. <b>XOR → Anahtar Hücresi:</b> İki S-Kutusu sonucu XOR'lanarak tur anahtar matrisinin ilgili hücresine yazılır.
-    </div>
-    """)
-
-    # Üst kontroller: Anahtar seçici + Önceki / Sonraki Byte
-    c1, c2, c3, c4 = st.columns([2.2, 1.6, 1.1, 1.1], gap="small")
-    with c1:
-        sec_k = st.selectbox(
-            "İncelenecek Tur Anahtarı",
-            options=list(range(toplam_anahtar)),
-            index=k_idx,
-            format_func=lambda i: f"Son Anahtar K{i + 1}" if i == sifreleyici.tur_sayisi else f"Tur {i + 1} Anahtarı K{i + 1}",
-            key="lfsr_k_sel",
-        )
-        if sec_k is not None and int(sec_k) != k_idx:
-            st.session_state["lfsr_key_idx"] = int(sec_k)
-            st.session_state["lfsr_byte_idx"] = 0
-            k_idx = int(sec_k)
-            b_idx = 0
-            r_pos, c_pos = 0, 0
-            k_ad = f"K{k_idx + 1} (Son)" if k_idx == sifreleyici.tur_sayisi else f"K{k_idx + 1}"
-
-    with c2:
-        sec_b = st.selectbox(
-            "Üretilen Hücre (Byte)",
-            options=list(range(16)),
-            index=b_idx,
-            format_func=lambda i: f"Hücre ({i // 4}, {i % 4}) — Byte {i + 1}/16",
-            key="lfsr_b_sel",
-        )
-        if sec_b is not None and int(sec_b) != b_idx:
-            st.session_state["lfsr_byte_idx"] = int(sec_b)
-            b_idx = int(sec_b)
-            r_pos, c_pos = divmod(b_idx, 4)
-
-    with c3:
-        st.markdown("<div style='height:27px;'></div>", unsafe_allow_html=True)
-        st.button(
-            "◀ Önceki",
-            use_container_width=True,
-            on_click=lfsr_adim_degistir,
-            args=(-1, toplam_anahtar),
-            key="btn_lfsr_prev",
-        )
-    with c4:
-        st.markdown("<div style='height:27px;'></div>", unsafe_allow_html=True)
-        st.button(
-            "Sonraki ▶",
-            type="primary",
-            use_container_width=True,
-            on_click=lfsr_adim_degistir,
-            args=(1, toplam_anahtar),
-            key="btn_lfsr_next",
-        )
 
     rec = sifreleyici.anahtar_uretim_izi[k_idx][b_idx]
     onc_hex = str(rec["onceki_durum"])
@@ -1000,32 +1181,63 @@ def render_lfsr_native_section(sifreleyici: KMH128, bicim: str) -> None:
     s_sag = int(rec["sbox_sag"])
     k_val = int(rec["anahtar_byte"])
 
-    # 1. ÖNCEKİ ve SONRAKİ YAZMAÇ (Net kaynak bağlantısı!)
-    onc_boxes = "".join(
-        f'<div class="reg-box {"reg-box-out" if i == 0 else ""}">'
-        f'<span class="reg-idx">B{i + 1}</span><span class="reg-hex">{onc_hex[2 * i:2 * i + 2]}</span></div>'
-        for i in range(16)
-    )
-    son_boxes = "".join(
-        f'<div class="reg-box {"reg-box-new" if i == 15 else ""}">'
-        f'<span class="reg-idx">B{i + 1}</span><span class="reg-hex">{son_hex[2 * i:2 * i + 2]}</span></div>'
-        for i in range(16)
-    )
+    # 1. ÖNCEKİ YAZMAÇ: B1 yeşil (dışarı çıkar), B2..B16 -> SHIFT_PALETTE[0..14]
+    onc_boxes_list: List[str] = []
+    for i in range(16):
+        hx_byte = onc_hex[2 * i : 2 * i + 2]
+        if i == 0:
+            onc_boxes_list.append(
+                f'<div class="reg-box reg-box-out">'
+                f'<span class="reg-idx" style="color:#6EE7B7;">B1·ÇIKAR</span>'
+                f'<span class="reg-hex" style="color:#FFFFFF;">{hx_byte}</span></div>'
+            )
+        else:
+            bdr, bg, txt_c = SHIFT_PALETTE[i - 1]
+            onc_boxes_list.append(
+                f'<div class="reg-box" style="border:1.5px solid {bdr};background:{bg};">'
+                f'<span class="reg-idx">B{i + 1}</span>'
+                f'<span class="reg-hex" style="color:{txt_c};">{hx_byte}</span></div>'
+            )
+
+    # Çapraz kaydırma okları (Masaüstünde her renkli kutunun 1 adım sola geçişini gösterir)
+    arrow_cells: List[str] = ['<div style="color:#34D399;">⬇</div>']
+    for i in range(15):
+        bdr, _, _ = SHIFT_PALETTE[i]
+        arrow_cells.append(f'<div style="color:{bdr};">↙</div>')
+
+    # 2. SONRAKİ YAZMAÇ: B1..B15 -> SHIFT_PALETTE[0..14] (üstteki B2..B16 ile birebir aynı renk!), B16 mor (yeni girer)
+    son_boxes_list: List[str] = []
+    for i in range(16):
+        hx_byte = son_hex[2 * i : 2 * i + 2]
+        if i == 15:
+            son_boxes_list.append(
+                f'<div class="reg-box reg-box-new">'
+                f'<span class="reg-idx" style="color:#E9D5FF;">B16·YENİ</span>'
+                f'<span class="reg-hex" style="color:#FFFFFF;">{hx_byte}</span></div>'
+            )
+        else:
+            bdr, bg, txt_c = SHIFT_PALETTE[i]
+            son_boxes_list.append(
+                f'<div class="reg-box" style="border:1.5px solid {bdr};background:{bg};">'
+                f'<span class="reg-idx">B{i + 1}</span>'
+                f'<span class="reg-hex" style="color:{txt_c};">{hx_byte}</span></div>'
+            )
 
     render_html(f"""
     <div class="lfsr-card">
     <div class="lfsr-stage-lbl">1) Kaydırmadan Önceki 128-Bit Yazmaç — <span style="color:#6EE7B7;">B₁ = 0x{ham_b:02X} Dışarı Çıkar</span></div>
-    <div class="reg-strip">{onc_boxes}</div>
-    <div class="shift-note">◀ Tüm kutular 1 adım sola kayar (B₁ = 0x{ham_b:02X} dışarı çıkar) · Sağdaki B₁₆'ya geri besleme polinomundan yeni 0x{sag_b:02X} girer ◀</div>
-    <div class="lfsr-stage-lbl">2) Kaydırmadan Sonraki 128-Bit Yazmaç — <span style="color:#DDD6FE;">Yeni B₁₆ = 0x{sag_b:02X}</span></div>
-    <div class="reg-strip">{son_boxes}</div>
+    <div class="reg-strip">{"".join(onc_boxes_list)}</div>
+    <div class="diag-arrows">{"".join(arrow_cells)}</div>
+    <div class="shift-note">Aynı renkteki kutular 1 birim sola kayar (B₂ → B₁, …, B₁₆ → B₁₅) · Sağdaki B₁₆'ya geri beslemeden yeni 0x{sag_b:02X} girer</div>
+    <div class="lfsr-stage-lbl">2) Kaydırmadan Sonraki 128-Bit Yazmaç — <span style="color:#E9D5FF;">Yeni B₁₆ = 0x{sag_b:02X}</span></div>
+    <div class="reg-strip">{"".join(son_boxes_list)}</div>
     <div class="filter-cards">
     <div class="fstep" style="--fc:#34D399;">
     <div class="fstep-lbl">Dışarı Çıkan B₁ → AES S-Kutusu</div>
     <div class="fstep-main">SBox(0x{ham_b:02X}) = 0x{s_ham:02X}</div>
     <div class="fstep-sub">Ondalık: {ham_b} → {s_ham}</div>
     </div>
-    <div class="fstep" style="--fc:#A78BFA;">
+    <div class="fstep" style="--fc:#C084FC;">
     <div class="fstep-lbl">Yeni En Sağ B₁₆ → AES S-Kutusu</div>
     <div class="fstep-main">SBox(0x{sag_b:02X}) = 0x{s_sag:02X}</div>
     <div class="fstep-sub">Ondalık: {sag_b} → {s_sag}</div>
@@ -1039,7 +1251,7 @@ def render_lfsr_native_section(sifreleyici: KMH128, bicim: str) -> None:
     </div>
     """)
 
-    # Alt alta 8-bit XOR + Oluşan 4x4 K_r Matrisi yan yana ferah düzen
+    # Alt alta 8-bit XOR + Doğrudan Tıklanabilir 4x4 K_r Matrisi yan yana
     col_xor, col_mat = st.columns([1.65, 1], gap="medium")
     with col_xor:
         render_vertical_xor_card(
@@ -1051,21 +1263,21 @@ def render_lfsr_native_section(sifreleyici: KMH128, bicim: str) -> None:
             lbl_res=f"{k_ad}({r_pos},{c_pos})",
             val_res=k_val,
             renk="#FBBF24",
-            alt_not=f"Hesaplanan <b>0x{k_val:02X} ({k_val})</b> değeri sağdaki {k_ad} matrisinin mavi parlak <b>({r_pos},{c_pos})</b> hücresine yerleşir.",
+            alt_not=f"Sağdaki <b>{k_ad}</b> matrisinde herhangi bir hücreye tıklayarak o hücrenin LFSR kaydırmasını anında inceleyebilirsin.",
         )
     with col_mat:
-        render_eq_strip([
-            mat4_card(
-                f"{k_ad} Anahtar Matrisi",
-                f"Aktif Hücre: ({r_pos},{c_pos})",
-                sifreleyici.tur_anahtarlari[k_idx],
-                "#A78BFA",
-                bicim,
-                hi_cell=(r_pos, c_pos),
-            )
-        ])
+        render_clickable_mat4_card(
+            baslik=f"{k_ad} Anahtar Matrisi",
+            kaynak="Hücreye Tıkla ve İncele",
+            M=sifreleyici.tur_anahtarlari[k_idx],
+            accent_name="indigo",
+            accent_hex="#A78BFA",
+            bicim=bicim,
+            card_key=f"lfsr_k_{k_idx}",
+            hi_cell=(r_pos, c_pos),
+            on_click_fn=lfsr_hucre_sec,
+        )
 
-    # Kalabalık yaratmamak için 16 satırlık tablo isteğe bağlı açılır
     with st.expander(f"📋 {k_ad} Anahtarının Tüm 16 Byte Üretim Tablosunu Göster", expanded=False):
         satirlar: List[str] = []
         for idx, b in enumerate(sifreleyici.anahtar_uretim_izi[k_idx]):
@@ -1104,8 +1316,8 @@ def render_journey_native(
     dogrulandi: bool = False,
 ) -> None:
     """
-    Saf Streamlit tabanlı, net yatay matris denklemli ve alt alta 8-bit büyüteçli
-    Şifreleme / Şifre Çözme anlatım ekranı.
+    Açılır hücre menüsü ve önceki/sonraki butonları olmadan, doğrudan matris hücrelerine
+    tıklanarak kontrol edilen Şifreleme / Şifre Çözme anlatım ekranı.
     """
     blok_no = int(b_iz["blok_no"])
     tur_sayisi = sifreleyici.tur_sayisi
@@ -1117,60 +1329,26 @@ def render_journey_native(
         st.session_state[s_key] = 0
         st.session_state[sub_key] = 0
 
-    s_idx = int(st.session_state[s_key])
-    sub_idx = int(st.session_state[sub_key])
     onc_cbc_ad = "IV (Başlangıç Vektörü)" if blok_no == 1 else f"Önceki Şifreli Blok C{blok_no - 1}"
 
-    # Aşama etiket listesi
     if yon == "enc":
         stage_labels = ["CBC Başlangıç"] + [f"Tur {t}" for t in range(1, tur_sayisi + 1)] + [f"Son XOR (K{tur_sayisi + 1})"]
     else:
         stage_labels = [f"Başlangıç (K{tur_sayisi + 1} Tersi)"] + [f"Ters Tur {t}" for t in range(tur_sayisi, 0, -1)] + ["Bitiş (CBC Tersi)"]
 
-    # Üst kontrol satırı: Aşama seçici + Hücre büyüteci + Önceki/Sonraki
-    c1, c2, c3, c4 = st.columns([2.2, 1.4, 1.1, 1.1], gap="small")
-    with c1:
-        sec_s = st.selectbox(
-            "İncelenecek Aşama / Tur",
-            options=list(range(toplam_asama)),
-            index=s_idx,
-            format_func=lambda i: stage_labels[i],
-            key=f"{yon}_stage_box",
-        )
-        if sec_s is not None and int(sec_s) != s_idx:
-            st.session_state[s_key] = int(sec_s)
-            st.session_state[sub_key] = 0
-            s_idx = int(sec_s)
-            sub_idx = 0
+    st.selectbox(
+        "İncelenecek Aşama / Tur",
+        options=list(range(toplam_asama)),
+        format_func=lambda i: stage_labels[i],
+        key=s_key,
+        on_change=journey_asama_degisti,
+        args=(yon,),
+    )
 
-    with c2:
-        hucre_secenekleri = [f"({r}, {c})" for r in range(4) for c in range(4)]
-        sec_hucre = st.selectbox(
-            "Açık Hesaplanacak Hücre",
-            options=hucre_secenekleri,
-            key="inspect_cell",
-        ) or "(0, 0)"
-        hr, hc = hucre_koordinati_coz(sec_hucre)
-
-    with c3:
-        st.markdown("<div style='height:27px;'></div>", unsafe_allow_html=True)
-        st.button(
-            "◀ Önceki",
-            use_container_width=True,
-            on_click=journey_step,
-            args=(yon, -1, tur_sayisi),
-            key=f"btn_{yon}_prev",
-        )
-    with c4:
-        st.markdown("<div style='height:27px;'></div>", unsafe_allow_html=True)
-        st.button(
-            "Sonraki ▶",
-            type="primary",
-            use_container_width=True,
-            on_click=journey_step,
-            args=(yon, 1, tur_sayisi),
-            key=f"btn_{yon}_next",
-        )
+    s_idx = int(st.session_state[s_key])
+    sub_idx = int(st.session_state[sub_key])
+    hr = int(st.session_state["inspect_r"])
+    hc = int(st.session_state["inspect_c"])
 
     # Tur içindeyse 3 alt adım seçme butonları
     if 1 <= s_idx <= tur_sayisi:
@@ -1198,6 +1376,8 @@ def render_journey_native(
                 key=f"sub_{yon}_{idx_sub}",
             )
 
+    render_html('<div class="click-hint">💡 Açık hesabını görmek için aşağıdaki matrislerde istediğin hücrenin üzerine doğrudan tıkla.</div>')
+
     # =========================================================================
     # ŞİFRELEME ADIMLARI
     # =========================================================================
@@ -1205,7 +1385,6 @@ def render_journey_native(
         s_iz = b_iz["sifreleme_izi"]
 
         if s_idx == 0:
-            # CBC Başlangıç
             render_step_header(
                 "BAŞLANGIÇ · CBC",
                 f"Blok {blok_no} ile {onc_cbc_ad} XOR İşlemi",
@@ -1214,13 +1393,20 @@ def render_journey_native(
                 "rgba(56,189,248,0.16)",
             )
             M1, M2, M3 = b_iz["acik_matris"], b_iz["cbc_onceki"], s_iz["giris"]
-            render_eq_strip([
-                mat4_card(f"Açık Blok P{blok_no}", "Metinden Geldi", M1, "#38BDF8", bicim, hi_cell=(hr, hc)),
-                "⊕",
-                mat4_card(onc_cbc_ad, "CBC Vektörü", M2, "#FBBF24", bicim, hi_cell=(hr, hc)),
-                "=",
-                mat4_card("Tur 1 Girişi", "Tur 1'e Aktarılır", M3, "#34D399", bicim, hi_cell=(hr, hc)),
-            ])
+            with st.container():
+                render_html('<div class="eq-strip-marker"></div>')
+                c1, op1, c2, op2, c3 = st.columns([1, 0.14, 1, 0.14, 1])
+                with c1:
+                    render_clickable_mat4_card(f"Açık Blok P{blok_no}", "Metinden Geldi", M1, "sky", "#38BDF8", bicim, "enc_cbc_1", hi_cell=(hr, hc))
+                with op1:
+                    render_html('<div class="eq-op-mid">⊕</div>')
+                with c2:
+                    render_clickable_mat4_card(onc_cbc_ad, "CBC Vektörü", M2, "amber", "#FBBF24", bicim, "enc_cbc_2", hi_cell=(hr, hc))
+                with op2:
+                    render_html('<div class="eq-op-mid">=</div>')
+                with c3:
+                    render_clickable_mat4_card("Tur 1 Girişi", "Tur 1'e Aktarılır", M3, "emerald", "#34D399", bicim, "enc_cbc_3", hi_cell=(hr, hc))
+
             render_vertical_xor_card(
                 baslik=f"Seçili Hücre ({hr},{hc}) İçin Adım Adım CBC XOR Hesabı",
                 lbl1=f"Açık Blok P{blok_no} ({hr},{hc})",
@@ -1247,13 +1433,20 @@ def render_journey_native(
                 )
                 M1, M2, M3 = tv["giris"], tv["K"], tv["xor_sonrasi"]
                 g_src = "CBC'den Geldi" if tn == 1 else f"Tur {tn - 1}'den Geldi"
-                render_eq_strip([
-                    mat4_card(f"Tur {tn} Girişi", g_src, M1, "#38BDF8", bicim, hi_cell=(hr, hc)),
-                    "⊕",
-                    mat4_card(f"Anahtar K{tn}", "128-Bit LFSR'den", M2, "#A78BFA", bicim, hi_cell=(hr, hc)),
-                    "=",
-                    mat4_card("XOR Sonrası", "Adım 2'ye Gider", M3, "#34D399", bicim, hi_cell=(hr, hc)),
-                ])
+                with st.container():
+                    render_html('<div class="eq-strip-marker"></div>')
+                    c1, op1, c2, op2, c3 = st.columns([1, 0.14, 1, 0.14, 1])
+                    with c1:
+                        render_clickable_mat4_card(f"Tur {tn} Girişi", g_src, M1, "sky", "#38BDF8", bicim, f"enc_x1_{tn}", hi_cell=(hr, hc))
+                    with op1:
+                        render_html('<div class="eq-op-mid">⊕</div>')
+                    with c2:
+                        render_clickable_mat4_card(f"Anahtar K{tn}", "128-Bit LFSR'den", M2, "indigo", "#A78BFA", bicim, f"enc_x2_{tn}", hi_cell=(hr, hc))
+                    with op2:
+                        render_html('<div class="eq-op-mid">=</div>')
+                    with c3:
+                        render_clickable_mat4_card("XOR Sonrası", "Adım 2'ye Gider", M3, "emerald", "#34D399", bicim, f"enc_x3_{tn}", hi_cell=(hr, hc))
+
                 render_vertical_xor_card(
                     baslik=f"Seçili Hücre ({hr},{hc}) İçin Tur {tn} Anahtar XOR Hesabı",
                     lbl1=f"Tur {tn} Girişi ({hr},{hc})",
@@ -1276,11 +1469,16 @@ def render_journey_native(
                 M1, M2 = tv["xor_sonrasi"], tv["sbox_sonrasi"]
                 g_val = M1[hr][hc]
                 c_val = M2[hr][hc]
-                render_eq_strip([
-                    mat4_card("Adım 1 Çıktısı", "XOR Sonrası", M1, "#A78BFA", bicim, hi_cell=(hr, hc)),
-                    "➜",
-                    mat4_card("S-Kutusu Çıktısı", "Adım 3'e Gider", M2, "#34D399", bicim, hi_cell=(hr, hc)),
-                ])
+                with st.container():
+                    render_html('<div class="eq-strip-marker"></div>')
+                    _, c1, op1, c2, _ = st.columns([0.35, 1, 0.2, 1, 0.35])
+                    with c1:
+                        render_clickable_mat4_card("Adım 1 Çıktısı", "XOR Sonrası", M1, "indigo", "#A78BFA", bicim, f"enc_s1_{tn}", hi_cell=(hr, hc))
+                    with op1:
+                        render_html('<div class="eq-op-mid">➜</div>')
+                    with c2:
+                        render_clickable_mat4_card("S-Kutusu Çıktısı", "Adım 3'e Gider", M2, "emerald", "#34D399", bicim, f"enc_s2_{tn}", hi_cell=(hr, hc))
+
                 render_html(f"""
                 <div class="zoom-box" style="--zc:#34D399;">
                 <div class="zoom-title">🔎 Seçili Hücre ({hr},{hc}) İçin AES S-Kutusu Okuması</div>
@@ -1309,17 +1507,24 @@ def render_journey_native(
                 S_in = tv["sbox_sonrasi"]
                 H_ham = tv["hill_ham"]
                 H_out = tv["hill_sonrasi"]
-                render_eq_strip([
-                    mat4_card("Hill Matrisi A", f"Satır {hr} Vurgulu", sifreleyici.A, "#FB7185", bicim, hi_row=hr),
-                    "⊗",
-                    mat4_card("S-Kutusu Çıktısı S", f"Sütun {hc} Vurgulu", S_in, "#34D399", bicim, hi_col=hc),
-                    "=",
-                    mat4_card("Çarpım (A ⊗ S)", f"Hücre ({hr},{hc})", H_ham, "#FBBF24", bicim, hi_cell=(hr, hc)),
-                    "ᵀ➜",
-                    mat4_card(f"Tur {tn} Çıktısı (A⊗S)ᵀ", f"Transpoz → ({hc},{hr})", H_out, "#22D3EE", bicim, hi_cell=(hc, hr)),
-                ])
-                terimler = []
-                carpimlar = []
+
+                # 1. Satır: A ⊗ S = Çarpım (A ⊗ S)
+                with st.container():
+                    render_html('<div class="eq-strip-marker"></div>')
+                    c1, op1, c2, op2, c3 = st.columns([1, 0.14, 1, 0.14, 1])
+                    with c1:
+                        render_clickable_mat4_card("Hill Matrisi A", f"Satır {hr} Vurgulu", sifreleyici.A, "rose", "#FB7185", bicim, f"enc_h1_{tn}", hi_row=hr, hi_style="rose")
+                    with op1:
+                        render_html('<div class="eq-op-mid">⊗</div>')
+                    with c2:
+                        render_clickable_mat4_card("S-Kutusu Çıktısı S", f"Sütun {hc} Vurgulu", S_in, "emerald", "#34D399", bicim, f"enc_h2_{tn}", hi_col=hc, hi_style="emerald")
+                    with op2:
+                        render_html('<div class="eq-op-mid">=</div>')
+                    with c3:
+                        render_clickable_mat4_card("Çarpım (A ⊗ S)", f"Seçili Hücre ({hr},{hc})", H_ham, "amber", "#FBBF24", bicim, f"enc_h3_{tn}", hi_cell=(hr, hc))
+
+                terimler: List[str] = []
+                carpimlar: List[int] = []
                 for k in range(4):
                     a_k = sifreleyici.A[hr][k]
                     s_k = S_in[k][hc]
@@ -1338,7 +1543,7 @@ def render_journey_native(
                 tr_not = (
                     f"({hr},{hc}) köşegen hücresi olduğu için transpozda yeri değişmez."
                     if hr == hc
-                    else f"Transpoz işlemi satır ile sütunu yer değiştirdiği için bu değer çıktı matrisinde <b>({hc},{hr})</b> konumuna geçer."
+                    else f"Transpoz satır ile sütunu yer değiştirdiği için ({hr},{hc}) hücresi aşağıda <b>({hc},{hr})</b> konumuna geçer."
                 )
                 render_html(f"""
                 <div class="zoom-box" style="--zc:#FB7185;">
@@ -1352,8 +1557,28 @@ def render_journey_native(
                 </div>
                 """)
 
+                # 2. Satır: Transpoz (A⊗S) ᵀ➜ Tur Çıktısı
+                with st.container():
+                    render_html('<div class="eq-strip-marker"></div>')
+                    _, c1, op1, c2, _ = st.columns([0.35, 1, 0.22, 1, 0.35])
+                    with c1:
+                        render_clickable_mat4_card("Çarpım (A ⊗ S)", f"Konum ({hr},{hc})", H_ham, "amber", "#FBBF24", bicim, f"enc_ht1_{tn}", hi_cell=(hr, hc))
+                    with op1:
+                        render_html('<div class="eq-op-mid">ᵀ➜</div>')
+                    with c2:
+                        render_clickable_mat4_card(
+                            f"Tur {tn} Çıktısı (A⊗S)ᵀ",
+                            f"Transpoz → ({hc},{hr})",
+                            H_out,
+                            "cyan",
+                            "#22D3EE",
+                            bicim,
+                            f"enc_ht2_{tn}",
+                            hi_cell=(hc, hr),
+                            transpose_click=True,
+                        )
+
         else:
-            # Son Beyazlatma XOR K_{R+1}
             render_step_header(
                 "BİTİŞ · SON XOR",
                 f"Son Beyazlatma: Tur {tur_sayisi} Çıktısı ⊕ K{tur_sayisi + 1}",
@@ -1364,13 +1589,20 @@ def render_journey_native(
             M1 = s_iz["turlar"][-1]["hill_sonrasi"]
             M2 = s_iz["son_anahtar"]
             M3 = s_iz["cikti"]
-            render_eq_strip([
-                mat4_card(f"Tur {tur_sayisi} Çıktısı", f"Tur {tur_sayisi}'den Geldi", M1, "#FB7185", bicim, hi_cell=(hr, hc)),
-                "⊕",
-                mat4_card(f"Son Anahtar K{tur_sayisi + 1}", "128-Bit LFSR'den", M2, "#A78BFA", bicim, hi_cell=(hr, hc)),
-                "=",
-                mat4_card(f"Şifreli Blok C{blok_no}", "Nihai Kapalı Blok", M3, "#22D3EE", bicim, hi_cell=(hr, hc)),
-            ])
+            with st.container():
+                render_html('<div class="eq-strip-marker"></div>')
+                c1, op1, c2, op2, c3 = st.columns([1, 0.14, 1, 0.14, 1])
+                with c1:
+                    render_clickable_mat4_card(f"Tur {tur_sayisi} Çıktısı", f"Tur {tur_sayisi}'den Geldi", M1, "rose", "#FB7185", bicim, "enc_fin_1", hi_cell=(hr, hc))
+                with op1:
+                    render_html('<div class="eq-op-mid">⊕</div>')
+                with c2:
+                    render_clickable_mat4_card(f"Son Anahtar K{tur_sayisi + 1}", "128-Bit LFSR'den", M2, "indigo", "#A78BFA", bicim, "enc_fin_2", hi_cell=(hr, hc))
+                with op2:
+                    render_html('<div class="eq-op-mid">=</div>')
+                with c3:
+                    render_clickable_mat4_card(f"Şifreli Blok C{blok_no}", "Nihai Kapalı Blok", M3, "cyan", "#22D3EE", bicim, "enc_fin_3", hi_cell=(hr, hc))
+
             render_vertical_xor_card(
                 baslik=f"Seçili Hücre ({hr},{hc}) İçin Son Beyazlatma XOR Hesabı",
                 lbl1=f"Tur {tur_sayisi} Çıktısı ({hr},{hc})",
@@ -1398,13 +1630,20 @@ def render_journey_native(
                 "rgba(34,211,238,0.16)",
             )
             M1, M2, M3 = c_iz["giris"], c_iz["son_anahtar"], c_iz["son_xor_tersi"]
-            render_eq_strip([
-                mat4_card(f"Şifreli Blok C{blok_no}", "Şifrelemeden Geldi", M1, "#22D3EE", bicim, hi_cell=(hr, hc)),
-                "⊕",
-                mat4_card(f"Son Anahtar K{tur_sayisi + 1}", "128-Bit LFSR'den", M2, "#A78BFA", bicim, hi_cell=(hr, hc)),
-                "=",
-                mat4_card(f"Ters Tur {tur_sayisi} Girişi", f"Ters Tur {tur_sayisi}'e Gider", M3, "#34D399", bicim, hi_cell=(hr, hc)),
-            ])
+            with st.container():
+                render_html('<div class="eq-strip-marker"></div>')
+                c1, op1, c2, op2, c3 = st.columns([1, 0.14, 1, 0.14, 1])
+                with c1:
+                    render_clickable_mat4_card(f"Şifreli Blok C{blok_no}", "Şifrelemeden Geldi", M1, "cyan", "#22D3EE", bicim, "dec_st_1", hi_cell=(hr, hc))
+                with op1:
+                    render_html('<div class="eq-op-mid">⊕</div>')
+                with c2:
+                    render_clickable_mat4_card(f"Son Anahtar K{tur_sayisi + 1}", "128-Bit LFSR'den", M2, "indigo", "#A78BFA", bicim, "dec_st_2", hi_cell=(hr, hc))
+                with op2:
+                    render_html('<div class="eq-op-mid">=</div>')
+                with c3:
+                    render_clickable_mat4_card(f"Ters Tur {tur_sayisi} Girişi", f"Ters Tur {tur_sayisi}'e Gider", M3, "emerald", "#34D399", bicim, "dec_st_3", hi_cell=(hr, hc))
+
             render_vertical_xor_card(
                 baslik=f"Seçili Hücre ({hr},{hc}) İçin Son Beyazlatma Geri Alma Hesabı",
                 lbl1=f"Şifreli C{blok_no} ({hr},{hc})",
@@ -1428,16 +1667,22 @@ def render_journey_native(
                     "#FB7185",
                     "rgba(251,113,133,0.16)",
                 )
-                S_in = tv["giris"]
                 S_tr = tv["transpoz_sonrasi"]
                 H_out = tv["hill_ters_sonrasi"]
-                render_eq_strip([
-                    mat4_card("Ters Matris A⁻¹", f"Satır {hr} Vurgulu", sifreleyici.A_ters, "#FB7185", bicim, hi_row=hr),
-                    "⊗",
-                    mat4_card("Transpoz Sᵀ", f"Sütun {hc} Vurgulu", S_tr, "#22D3EE", bicim, hi_col=hc),
-                    "=",
-                    mat4_card("Ters Hill Çıktısı", f"Hücre ({hr},{hc})", H_out, "#34D399", bicim, hi_cell=(hr, hc)),
-                ])
+                with st.container():
+                    render_html('<div class="eq-strip-marker"></div>')
+                    c1, op1, c2, op2, c3 = st.columns([1, 0.14, 1, 0.14, 1])
+                    with c1:
+                        render_clickable_mat4_card("Ters Matris A⁻¹", f"Satır {hr} Vurgulu", sifreleyici.A_ters, "rose", "#FB7185", bicim, f"dec_h1_{tn}", hi_row=hr, hi_style="rose")
+                    with op1:
+                        render_html('<div class="eq-op-mid">⊗</div>')
+                    with c2:
+                        render_clickable_mat4_card("Transpoz Sᵀ", f"Sütun {hc} Vurgulu", S_tr, "sky", "#38BDF8", bicim, f"dec_h2_{tn}", hi_col=hc, hi_style="emerald")
+                    with op2:
+                        render_html('<div class="eq-op-mid">=</div>')
+                    with c3:
+                        render_clickable_mat4_card("Ters Hill Çıktısı", f"Hücre ({hr},{hc})", H_out, "emerald", "#34D399", bicim, f"dec_h3_{tn}", hi_cell=(hr, hc))
+
                 terimler = []
                 carpimlar = []
                 for k in range(4):
@@ -1476,11 +1721,16 @@ def render_journey_native(
                 M1, M2 = tv["hill_ters_sonrasi"], tv["sbox_ters_sonrasi"]
                 g_val = M1[hr][hc]
                 c_val = M2[hr][hc]
-                render_eq_strip([
-                    mat4_card("Ters Hill Çıktısı", "Ters Adım 1'den", M1, "#FB7185", bicim, hi_cell=(hr, hc)),
-                    "➜",
-                    mat4_card("Ters S-Kutusu Çıktısı", "Ters Adım 3'e Gider", M2, "#34D399", bicim, hi_cell=(hr, hc)),
-                ])
+                with st.container():
+                    render_html('<div class="eq-strip-marker"></div>')
+                    _, c1, op1, c2, _ = st.columns([0.35, 1, 0.2, 1, 0.35])
+                    with c1:
+                        render_clickable_mat4_card("Ters Hill Çıktısı", "Ters Adım 1'den", M1, "rose", "#FB7185", bicim, f"dec_s1_{tn}", hi_cell=(hr, hc))
+                    with op1:
+                        render_html('<div class="eq-op-mid">➜</div>')
+                    with c2:
+                        render_clickable_mat4_card("Ters S-Kutusu Çıktısı", "Ters Adım 3'e Gider", M2, "emerald", "#34D399", bicim, f"dec_s2_{tn}", hi_cell=(hr, hc))
+
                 render_html(f"""
                 <div class="zoom-box" style="--zc:#34D399;">
                 <div class="zoom-title">🔎 Seçili Hücre ({hr},{hc}) İçin Ters S-Kutusu Geri Dönüşümü</div>
@@ -1500,13 +1750,20 @@ def render_journey_native(
                 )
                 M1, M2, M3 = tv["sbox_ters_sonrasi"], tv["K"], tv["xor_ters_sonrasi"]
                 dst = "CBC Tersi'ne Gider" if tn == 1 else f"Ters Tur {tn - 1}'e Gider"
-                render_eq_strip([
-                    mat4_card("Ters S-Kutusu", "Ters Adım 2'den", M1, "#34D399", bicim, hi_cell=(hr, hc)),
-                    "⊕",
-                    mat4_card(f"Aynı Anahtar K{tn}", "128-Bit LFSR'den", M2, "#A78BFA", bicim, hi_cell=(hr, hc)),
-                    "=",
-                    mat4_card(f"Tur {tn} Girişi", dst, M3, "#22D3EE", bicim, hi_cell=(hr, hc)),
-                ])
+                with st.container():
+                    render_html('<div class="eq-strip-marker"></div>')
+                    c1, op1, c2, op2, c3 = st.columns([1, 0.14, 1, 0.14, 1])
+                    with c1:
+                        render_clickable_mat4_card("Ters S-Kutusu", "Ters Adım 2'den", M1, "emerald", "#34D399", bicim, f"dec_x1_{tn}", hi_cell=(hr, hc))
+                    with op1:
+                        render_html('<div class="eq-op-mid">⊕</div>')
+                    with c2:
+                        render_clickable_mat4_card(f"Aynı Anahtar K{tn}", "128-Bit LFSR'den", M2, "indigo", "#A78BFA", bicim, f"dec_x2_{tn}", hi_cell=(hr, hc))
+                    with op2:
+                        render_html('<div class="eq-op-mid">=</div>')
+                    with c3:
+                        render_clickable_mat4_card(f"Tur {tn} Girişi", dst, M3, "cyan", "#22D3EE", bicim, f"dec_x3_{tn}", hi_cell=(hr, hc))
+
                 render_vertical_xor_card(
                     baslik=f"Seçili Hücre ({hr},{hc}) İçin Tur {tn} Anahtar Geri Alma Hesabı",
                     lbl1=f"Ters S-Kutusu ({hr},{hc})",
@@ -1519,7 +1776,7 @@ def render_journey_native(
                 )
 
         else:
-            # Bitiş: CBC Tersi -> Doğrulama kutusu YALNIZCA burada görünür!
+            # Bitiş: CBC Tersi -> Doğrulama kutusu YALNIZCA burada görünür
             render_step_header(
                 "BİTİŞ · CBC GERİ ALMA",
                 f"Ters Tur 1 Çıktısı ⊕ {onc_cbc_ad} = Orijinal Blok P{blok_no}'",
@@ -1528,13 +1785,20 @@ def render_journey_native(
                 "rgba(52,211,153,0.18)",
             )
             M1, M2, M3 = c_iz["cikti"], b_iz["cbc_onceki"], b_iz["geri_matris"]
-            render_eq_strip([
-                mat4_card("Ters Tur 1 Çıktısı", "Ters Turlardan Geldi", M1, "#A78BFA", bicim, hi_cell=(hr, hc)),
-                "⊕",
-                mat4_card(onc_cbc_ad, "CBC Vektörü", M2, "#FBBF24", bicim, hi_cell=(hr, hc)),
-                "=",
-                mat4_card(f"Çözülen Blok P{blok_no}'", "Orijinal Veri ✓", M3, "#34D399", bicim, hi_cell=(hr, hc)),
-            ])
+            with st.container():
+                render_html('<div class="eq-strip-marker"></div>')
+                c1, op1, c2, op2, c3 = st.columns([1, 0.14, 1, 0.14, 1])
+                with c1:
+                    render_clickable_mat4_card("Ters Tur 1 Çıktısı", "Ters Turlardan Geldi", M1, "indigo", "#A78BFA", bicim, "dec_fin_1", hi_cell=(hr, hc))
+                with op1:
+                    render_html('<div class="eq-op-mid">⊕</div>')
+                with c2:
+                    render_clickable_mat4_card(onc_cbc_ad, "CBC Vektörü", M2, "amber", "#FBBF24", bicim, "dec_fin_2", hi_cell=(hr, hc))
+                with op2:
+                    render_html('<div class="eq-op-mid">=</div>')
+                with c3:
+                    render_clickable_mat4_card(f"Çözülen Blok P{blok_no}'", "Orijinal Veri ✓", M3, "emerald", "#34D399", bicim, "dec_fin_3", hi_cell=(hr, hc))
+
             render_vertical_xor_card(
                 baslik=f"Seçili Hücre ({hr},{hc}) İçin CBC Geri Alma Hesabı",
                 lbl1=f"Ters Tur 1 Çıktısı ({hr},{hc})",
@@ -1794,11 +2058,11 @@ render_html('<div class="nav-divider"></div>')
 aktif_sayfa = st.session_state["aktif_sayfa"]
 
 # =============================================================================
-# SAYFA 1: METİN ŞİFRELEME VE ÇÖZME (128-BIT CBC)
+# SAYFA 1: METİN ŞİFRELEME VE ÇÖZME + TAM SİSTEM MİMARİSİ ŞEMASI
 # =============================================================================
 
 if aktif_sayfa == "metin":
-    render_pipeline_svg(tur_sayisi)
+    render_full_system_schematic(tur_sayisi)
 
     col_s, col_c = st.columns(2, gap="large")
 
@@ -1935,12 +2199,12 @@ elif aktif_sayfa == "adim":
             • <b>Birim Matris Doğrulaması:</b> GF(2⁸) üzerinde <span class="mono">A ⊗ A⁻¹ = I₄</span> sağlandığı hemen aşağıda doğrulanmıştır.
             </div>
             """)
-            render_eq_strip([
-                mat4_card("Şifreleme Matrisi A", "Sol Menüdeki Anahtar", sifreleyici.A, "#FB7185", bicim),
+            render_eq_strip_static([
+                mat4_static_card("Şifreleme Matrisi A", "Sol Menüdeki Anahtar", sifreleyici.A, "#FB7185", bicim),
                 "⊗",
-                mat4_card("Çözme Matrisi A⁻¹", "GF(2⁸) Gauss-Jordan", sifreleyici.A_ters, "#34D399", bicim),
+                mat4_static_card("Çözme Matrisi A⁻¹", "GF(2⁸) Gauss-Jordan", sifreleyici.A_ters, "#34D399", bicim),
                 "=",
-                mat4_card("Birim Matris I₄", "Doğrulama (GF2⁸)", hb["dogrulama"], "#22D3EE", "dec"),
+                mat4_static_card("Birim Matris I₄", "Doğrulama (GF2⁸)", hb["dogrulama"], "#22D3EE", "dec"),
             ])
 
             render_step_connector(f"▼ Bölüm B: 128-Bit Filtreli LFSR ile {tur_sayisi + 1} Adet 4×4 Anahtar Matrisinin Üretimi")
