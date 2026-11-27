@@ -37,10 +37,6 @@ DEFAULT_STATE: Dict[str, Any] = {
     "aktif_sayfa": "metin",
     "aktif_asama": 1,
     "yukari_kaydir": False,
-    "row_0": "2, 3, 1, 1",
-    "row_1": "1, 2, 3, 1",
-    "row_2": "1, 1, 2, 3",
-    "row_3": "3, 1, 1, 2",
     "key_lfsr": DEFAULT_LFSR_HEX,
     "key_rounds": 10,
     "enc_ct_out": "",
@@ -51,6 +47,10 @@ DEFAULT_STATE: Dict[str, Any] = {
     "dec_plain_out": "",
     "son_cig": 0.0,
 }
+
+for _r in range(4):
+    for _c in range(4):
+        DEFAULT_STATE[f"mat_{_r}_{_c}"] = str(VARSAYILAN_HILL_4X4[_r][_c])
 
 for _k, _v in DEFAULT_STATE.items():
     st.session_state.setdefault(_k, _v)
@@ -71,7 +71,8 @@ def asama_sec(asama_no: int) -> None:
 
 def aes_matrisi_yukle() -> None:
     for r in range(4):
-        st.session_state[f"row_{r}"] = ", ".join(str(x) for x in VARSAYILAN_HILL_4X4[r])
+        for c in range(4):
+            st.session_state[f"mat_{r}_{c}"] = str(VARSAYILAN_HILL_4X4[r][c])
 
 
 def rastgele_tersinir_matris_uret() -> None:
@@ -79,7 +80,8 @@ def rastgele_tersinir_matris_uret() -> None:
         M: Matris4x4 = [[random.randint(1, 255) for _ in range(4)] for _ in range(4)]
         if hill_matris_analiz_gf(M)["tersinir"]:
             for r in range(4):
-                st.session_state[f"row_{r}"] = ", ".join(str(x) for x in M[r])
+                for c in range(4):
+                    st.session_state[f"mat_{r}_{c}"] = str(M[r][c])
             break
 
 
@@ -109,21 +111,20 @@ def tek_bit_boz_anahtar() -> None:
             pass
 
 
-def satirlardan_matris_oku() -> Tuple[Optional[Matris4x4], Optional[str]]:
+def hucrelerden_matris_oku() -> Tuple[Optional[Matris4x4], Optional[str]]:
     matris: Matris4x4 = []
     for r in range(4):
-        metin = str(st.session_state.get(f"row_{r}", "")).replace(",", " ").strip()
-        parcalar = [p for p in metin.split() if p]
-        if len(parcalar) != 4:
-            return None, f"Satır {r + 1} tam 4 adet sayı (0–255) içermelidir."
         satir: List[int] = []
-        for p in parcalar:
+        for c in range(4):
+            ham = str(st.session_state.get(f"mat_{r}_{c}", "")).strip()
+            if not ham:
+                return None, f"({r + 1},{c + 1}) hücresi boş bırakılamaz."
             try:
-                val = int(p, 16) if p.lower().startswith("0x") else int(p)
+                val = int(ham, 16) if ham.lower().startswith("0x") else int(ham)
             except ValueError:
-                return None, f"Satır {r + 1}'de geçersiz sayı: '{p}'"
+                return None, f"({r + 1},{c + 1}) hücresinde geçersiz sayı: '{ham}'"
             if not (0 <= val <= 255):
-                return None, f"Satır {r + 1}'deki sayılar 0 ile 255 arasında olmalıdır."
+                return None, f"({r + 1},{c + 1}) değeri 0–255 aralığında olmalıdır."
             satir.append(val)
         matris.append(satir)
     return matris, None
@@ -174,7 +175,7 @@ def sayfayi_yukari_kaydir() -> None:
 
 
 # =============================================================================
-# ÖZEL CSS — MODERN, OKUNAKLI, SIFIR TAŞMALI TASARIM
+# ÖZEL CSS — MODERN, MOBİL UYUMLU, SIFIR ÜST ÜSTE BİNME
 # =============================================================================
 
 CUSTOM_CSS = """
@@ -241,6 +242,71 @@ h1, h2, h3, h4, h5 {
 [data-testid="stSidebar"] {
     background: linear-gradient(180deg, #0B1325 0%, #070C18 100%) !important;
     border-right: 1px solid rgba(56, 189, 248, 0.22) !important;
+}
+
+/* Iframe dış kapsayıcıları yüksekliği asla kilitlemesin (üst üste binmeyi önler) */
+[data-testid="stElementContainer"]:has(iframe),
+[data-testid="stIFrame"] {
+    height: auto !important;
+    overflow: visible !important;
+}
+
+[data-testid="stElementContainer"]:has(iframe) iframe {
+    display: block !important;
+    width: 100% !important;
+    border: none !important;
+}
+
+/* Sol Menüde Gerçek 4x4 Matris Çerçevesi */
+[data-testid="stElementContainer"]:has(.mat-bracket-marker) {
+    height: 0 !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+}
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .mat-bracket-marker) {
+    background: rgba(6, 12, 24, 0.78);
+    border-left: 3.5px solid #FB7185;
+    border-right: 3.5px solid #FB7185;
+    border-top: 1px solid rgba(251, 113, 133, 0.28);
+    border-bottom: 1px solid rgba(251, 113, 133, 0.28);
+    border-radius: 12px;
+    padding: 10px 10px 8px 10px;
+    gap: 6px !important;
+    margin-bottom: 8px;
+}
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .mat-bracket-marker) [data-testid="stHorizontalBlock"] {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+}
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .mat-bracket-marker) [data-testid="stColumn"] {
+    width: 100% !important;
+    min-width: 0 !important;
+    flex: unset !important;
+}
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .mat-bracket-marker) .stTextInput {
+    margin-bottom: 0 !important;
+}
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .mat-bracket-marker) .stTextInput input {
+    text-align: center !important;
+    padding: 7px 2px !important;
+    font-weight: 800 !important;
+    font-size: 0.94rem !important;
+    border-radius: 8px !important;
+    background-color: #111C33 !important;
+    border: 1.5px solid rgba(251, 113, 133, 0.35) !important;
+}
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .mat-bracket-marker) .stTextInput input:focus {
+    border-color: #22D3EE !important;
+    box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.28) !important;
 }
 
 .stTextInput input, .stTextArea textarea, div[data-baseweb="select"] > div {
@@ -720,8 +786,7 @@ def render_pipeline_svg(tur_sayisi: int) -> None:
 def render_interactive_lfsr_studio(sifreleyici: KMH128) -> None:
     """
     128-bit Doğrusal Olmayan Filtreli LFSR stüdyosu.
-    Tüm tur anahtarlarının (K1 .. K_{R+1}) 16 byte'lık üretimini tek tıkla ve
-    otomatik oynatmayla, ekrana %100 sığacak ve iç kaydırma olmadan gösterir.
+    Dış kapsayıcıyı dinamik boyutlandırarak masaüstü ve mobilde üst üste binmeyi önler.
     """
     toplam_anahtar = len(sifreleyici.tur_anahtarlari)
     keys_payload: List[Dict[str, Any]] = []
@@ -740,6 +805,7 @@ def render_interactive_lfsr_studio(sifreleyici: KMH128) -> None:
 <html lang="tr">
 <head>
 <meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@600;700;800&display=swap');
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -820,6 +886,9 @@ html, body {
     gap: 5px;
     margin-bottom: 10px;
 }
+@media (max-width: 520px) {
+    .reg16 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 .rcell {
     background: #0F172A; border: 1px solid #334155; border-radius: 7px;
     padding: 5px 2px; text-align: center; font-family: 'JetBrains Mono', monospace;
@@ -843,7 +912,7 @@ html, body {
 
 .kmat-wrap { display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .kmat-grid {
-    display: grid; grid-template-columns: repeat(4, 54px); gap: 6px;
+    display: grid; grid-template-columns: repeat(4, 52px); gap: 6px;
     padding: 8px 10px; border-left: 3px solid #A78BFA; border-right: 3px solid #A78BFA;
     border-radius: 9px; background: #050A14; font-family: 'JetBrains Mono', monospace;
 }
@@ -858,8 +927,8 @@ html, body {
     transform: scale(1.08); box-shadow: 0 0 14px rgba(34, 211, 238, 0.75);
 }
 
-.tbl-wrap { width: 100%; border-radius: 12px; border: 1px solid rgba(148, 163, 184, 0.24); background: #080E1B; overflow: hidden; }
-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; }
+.tbl-wrap { width: 100%; border-radius: 12px; border: 1px solid rgba(148, 163, 184, 0.24); background: #080E1B; overflow-x: auto; }
+table { width: 100%; min-width: 560px; table-layout: fixed; border-collapse: collapse; font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; }
 th { background: #142340; color: #BAE6FD; padding: 7px 3px; font-weight: 800; border-bottom: 1.5px solid rgba(56, 189, 248, 0.25); }
 td { padding: 5px 3px; text-align: center; color: #E2E8F0; border-bottom: 1px solid rgba(148, 163, 184, 0.1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 tbody tr { cursor: pointer; }
@@ -937,28 +1006,30 @@ let fast = false;
 
 function syncHeight() {
   try {
-    if (window.frameElement) {
-      const root = document.getElementById("studioRoot");
-      const h = (root ? root.offsetHeight : document.body.scrollHeight) + 14;
-      window.frameElement.style.height = h + "px";
+    const frame = window.frameElement;
+    if (!frame) return;
+    const root = document.getElementById("studioRoot");
+    const h = Math.ceil(root ? root.getBoundingClientRect().height : document.body.scrollHeight) + 18;
+    frame.style.height = h + "px";
+    frame.style.minHeight = h + "px";
+    frame.setAttribute("height", String(h));
+    let p = frame.parentElement;
+    for (let i = 0; i < 4 && p; i++) {
+      p.style.height = "auto";
+      p.style.overflow = "visible";
+      if (p.dataset && p.dataset.testid === "stElementContainer") {
+        p.style.minHeight = h + "px";
+        break;
+      }
+      p = p.parentElement;
     }
   } catch (e) {}
 }
 
 function hx(n) { return n.toString(16).toUpperCase().padStart(2, "0"); }
 
-function selectKey(idx) {
-  stopPlay();
-  kIdx = idx;
-  bIdx = 0;
-  render();
-}
-
-function selectByte(idx) {
-  stopPlay();
-  bIdx = idx;
-  render();
-}
+function selectKey(idx) { stopPlay(); kIdx = idx; bIdx = 0; render(); }
+function selectByte(idx) { stopPlay(); bIdx = idx; render(); }
 
 function render() {
   const kObj = KEYS[kIdx];
@@ -1026,31 +1097,14 @@ function render() {
   requestAnimationFrame(syncHeight);
 }
 
-function stepForward() {
-  bIdx++;
-  if (bIdx >= 16) {
-    bIdx = 0;
-    kIdx = (kIdx + 1) % KEYS.length;
-  }
-  render();
-}
-
-function stepBackward() {
-  bIdx--;
-  if (bIdx < 0) {
-    kIdx = (kIdx - 1 + KEYS.length) % KEYS.length;
-    bIdx = 15;
-  }
-  render();
-}
-
+function stepForward() { bIdx++; if (bIdx >= 16) { bIdx = 0; kIdx = (kIdx + 1) % KEYS.length; } render(); }
+function stepBackward() { bIdx--; if (bIdx < 0) { kIdx = (kIdx - 1 + KEYS.length) % KEYS.length; bIdx = 15; } render(); }
 function stopPlay() {
   if (timer) { clearInterval(timer); timer = null; }
   const btn = document.getElementById("btnPlay");
   btn.textContent = "▶ Otomatik Oynat";
   btn.classList.remove("playing");
 }
-
 function startPlay() {
   stopPlay();
   const btn = document.getElementById("btnPlay");
@@ -1071,15 +1125,19 @@ document.getElementById("btnSpeed").onclick = () => {
 if (typeof ResizeObserver !== "undefined") {
   new ResizeObserver(syncHeight).observe(document.getElementById("studioRoot"));
 }
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(syncHeight);
+}
 window.addEventListener("load", syncHeight);
 window.addEventListener("resize", syncHeight);
 
 render();
+setTimeout(syncHeight, 120);
 </script>
 </body>
 </html>"""
 
-    components.html(template.replace("__DATA_JSON__", payload_json), height=940, scrolling=False)
+    components.html(template.replace("__DATA_JSON__", payload_json), height=960, scrolling=False)
 
 
 def render_unified_journey_board(
@@ -1087,10 +1145,13 @@ def render_unified_journey_board(
     b_iz: Dict[str, Any],
     sifreleyici: KMH128,
     bicim: str,
+    cozulen_metin: str = "",
+    dogrulandi: bool = False,
 ) -> None:
     """
-    10-12 turluk 128-bit (4x4) şifreleme / şifre çözme sürecini tek ekranda,
-    sıfır taşmalı ve otomatik yükseklikli (scrolling=False) olarak sunan bütünleşik pano.
+    10-12 turluk 128-bit (4x4) şifreleme / şifre çözme panosu.
+    Masaüstü ve telefonda üst üste binme olmadan otomatik yükseklikle çalışır;
+    şifre çözme doğrulama kutusu yalnızca en son adımda (CBC Tersi) görünür.
     """
     blok_no = int(b_iz["blok_no"])
     tur_sayisi = sifreleyici.tur_sayisi
@@ -1233,7 +1294,14 @@ def render_unified_journey_board(
         })
 
     payload_json = json.dumps(
-        {"yon": yon, "blok_no": blok_no, "bicim": bicim, "stages": stages},
+        {
+            "yon": yon,
+            "blok_no": blok_no,
+            "bicim": bicim,
+            "stages": stages,
+            "verified_ok": dogrulandi,
+            "plain_text": html.escape(cozulen_metin),
+        },
         ensure_ascii=False,
     )
 
@@ -1241,6 +1309,7 @@ def render_unified_journey_board(
 <html lang="tr">
 <head>
 <meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@600;700;800&display=swap');
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -1322,6 +1391,8 @@ html, body {
 .single-chain { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; }
 @media (max-width: 900px) {
     .chain-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+    .chain-grid .mnode { min-width: 126px; flex: 1 1 126px; max-width: 170px; }
+    .chain-grid .op-btn { width: auto; min-width: 96px; padding: 8px 10px; }
 }
 
 .mnode {
@@ -1330,6 +1401,7 @@ html, body {
     border: 1.5px solid rgba(148, 163, 184, 0.3); border-top: 3px solid var(--nc, #38BDF8);
     border-radius: 10px; padding: 6px 5px; text-align: center; transition: all 0.2s ease;
 }
+.single-chain .mnode { min-width: 146px; padding: 8px 8px; }
 .mnode.lit { border-color: #FFFFFF; box-shadow: 0 0 14px rgba(56, 189, 248, 0.45); transform: translateY(-2px); }
 .mn-lbl { font-size: 0.72rem; font-weight: 800; color: #FFFFFF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mn-src { font-size: 0.63rem; font-weight: 700; color: #94A3B8; margin-bottom: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1368,7 +1440,7 @@ html, body {
 .det-title { font-size: 1.02rem; font-weight: 800; color: #FFFFFF; }
 .det-desc { font-size: 0.85rem; color: #CBD5E1; margin-bottom: 12px; line-height: 1.5; }
 
-.det-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+.det-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
 .det-box { background: rgba(6, 11, 22, 0.78); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 12px; padding: 11px 12px; min-width: 0; }
 .det-lbl { font-size: 0.72rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #93C5FD; margin-bottom: 9px; }
 
@@ -1398,6 +1470,21 @@ html, body {
 .hi-key { color: #FDE68A; font-weight: 800; }
 .hi-out { color: #6EE7B7; font-weight: 800; }
 .dst-note { margin-top: 9px; font-size: 0.79rem; font-weight: 700; color: #A7F3D0; text-align: center; word-break: break-all; }
+
+/* Yalnızca şifre çözme tamamlandığında görünen doğrulama şeridi */
+.final-ok-banner {
+    margin-top: 13px;
+    background: linear-gradient(95deg, rgba(16, 185, 129, 0.22), rgba(6, 78, 59, 0.45));
+    border: 1.5px solid #34D399;
+    border-radius: 12px;
+    padding: 12px 16px;
+    color: #ECFDF5;
+    font-size: 0.92rem;
+    font-weight: 600;
+    line-height: 1.55;
+    box-shadow: 0 6px 20px rgba(16, 185, 129, 0.18);
+}
+.final-ok-banner b { color: #FFFFFF; font-weight: 800; }
 </style>
 </head>
 <body>
@@ -1426,6 +1513,7 @@ html, body {
 
   <div class="chain-card" id="chainCard"></div>
   <div class="detail-panel" id="detailPanel"></div>
+  <div id="finalBannerSlot"></div>
 </div>
 
 <script>
@@ -1437,10 +1525,22 @@ let playTimer = null;
 
 function syncHeight() {
   try {
-    if (window.frameElement) {
-      const root = document.getElementById("boardRoot");
-      const h = (root ? root.offsetHeight : document.body.scrollHeight) + 14;
-      window.frameElement.style.height = h + "px";
+    const frame = window.frameElement;
+    if (!frame) return;
+    const root = document.getElementById("boardRoot");
+    const h = Math.ceil(root ? root.getBoundingClientRect().height : document.body.scrollHeight) + 18;
+    frame.style.height = h + "px";
+    frame.style.minHeight = h + "px";
+    frame.setAttribute("height", String(h));
+    let p = frame.parentElement;
+    for (let i = 0; i < 4 && p; i++) {
+      p.style.height = "auto";
+      p.style.overflow = "visible";
+      if (p.dataset && p.dataset.testid === "stElementContainer") {
+        p.style.minHeight = h + "px";
+        break;
+      }
+      p = p.parentElement;
     }
   } catch (e) {}
 }
@@ -1488,18 +1588,8 @@ function nodeBox(lbl, src, M, color, lit) {
   `;
 }
 
-function selectStage(idx) {
-  stopPlay();
-  sIdx = idx;
-  subIdx = 0;
-  renderAll();
-}
-
-function selectSub(idx) {
-  stopPlay();
-  subIdx = idx;
-  renderAll();
-}
+function selectStage(idx) { stopPlay(); sIdx = idx; subIdx = 0; renderAll(); }
+function selectSub(idx) { stopPlay(); subIdx = idx; renderAll(); }
 
 function renderAll() {
   const st = STAGES[sIdx];
@@ -1764,6 +1854,18 @@ function renderAll() {
     }
   }
 
+  // Yalnızca şifre çözme tamamlandığında (en son adım olan CBC Tersi'nde) doğrulama mesajını göster
+  const slot = document.getElementById("finalBannerSlot");
+  if (DATA.yon === "dec" && sIdx === STAGES.length - 1 && DATA.verified_ok) {
+    slot.innerHTML = `
+      <div class="final-ok-banner">
+        ✓ Blok ${DATA.blok_no} orijinal 128-bit değerlerine birebir geri döndü ve PKCS#7 tamamlaması kaldırıldı → Çözülen Metin: <b>${DATA.plain_text}</b>
+      </div>
+    `;
+  } else {
+    slot.innerHTML = "";
+  }
+
   requestAnimationFrame(syncHeight);
 }
 
@@ -1811,15 +1913,19 @@ document.getElementById("bPlay").onclick = () => { if (playTimer) stopPlay(); el
 if (typeof ResizeObserver !== "undefined") {
   new ResizeObserver(syncHeight).observe(document.getElementById("boardRoot"));
 }
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(syncHeight);
+}
 window.addEventListener("load", syncHeight);
 window.addEventListener("resize", syncHeight);
 
 renderAll();
+setTimeout(syncHeight, 120);
 </script>
 </body>
 </html>"""
 
-    components.html(board_template.replace("__PAYLOAD_JSON__", payload_json), height=720, scrolling=False)
+    components.html(board_template.replace("__PAYLOAD_JSON__", payload_json), height=760, scrolling=False)
 
 
 def mat4_card(baslik: str, kaynak: str, M: Matris4x4, renk: str = "#22D3EE", bicim: str = "hex") -> str:
@@ -1964,7 +2070,7 @@ def frekans_grafigi_ciz(acik_bytelar: bytes, sifreli_bytelar: bytes):
 
 
 # =============================================================================
-# YAN MENÜ (ANAHTAR VE PARAMETRE KONTROL PANELİ — SADECE CBC)
+# YAN MENÜ (GERÇEK 4x4 MATRİS GİRİŞİ + 128-BİT LFSR AYARLARI)
 # =============================================================================
 
 with st.sidebar:
@@ -1976,16 +2082,25 @@ with st.sidebar:
     """)
 
     st.markdown("#### 1. 4×4 Hill Matrisi $A$ ($GF(2^8)$)")
-    st.text_input("Satır 1 (4 sayı, 0–255)", key="row_0")
-    st.text_input("Satır 2 (4 sayı, 0–255)", key="row_1")
-    st.text_input("Satır 3 (4 sayı, 0–255)", key="row_2")
-    st.text_input("Satır 4 (4 sayı, 0–255)", key="row_3")
+    st.caption("Hücre değerleri 0–255 arası (veya 0x02 gibi Hex)")
+
+    with st.container():
+        render_html('<div class="mat-bracket-marker"></div>')
+        for _r in range(4):
+            _cols = st.columns(4, gap="small")
+            for _c in range(4):
+                _cols[_c].text_input(
+                    f"a_{_r}_{_c}",
+                    key=f"mat_{_r}_{_c}",
+                    max_chars=4,
+                    label_visibility="collapsed",
+                )
 
     b_col1, b_col2 = st.columns(2)
     b_col1.button("📚 AES MDS", use_container_width=True, on_click=aes_matrisi_yukle, key="btn_preset_mat")
     b_col2.button("🎲 Rastgele", use_container_width=True, on_click=rastgele_tersinir_matris_uret, key="btn_rand_mat")
 
-    hill_A, mat_hata = satirlardan_matris_oku()
+    hill_A, mat_hata = hucrelerden_matris_oku()
     if mat_hata is not None or hill_A is None:
         render_html(f"""
         <div class="status-box status-err">
@@ -2244,20 +2359,22 @@ elif aktif_sayfa == "adim":
 
         elif aktif_asama == 3:
             blok_sayisi = len(iz["bloklar"])
-            if int(st.session_state.get("enc_blk_sel", 1)) > blok_sayisi:
-                st.session_state["enc_blk_sel"] = 1
-
-            secili_no = int(
-                st.selectbox(
-                    f"Yolculuğunu izlemek istediğin 128-bit bloğu seç (Toplam {blok_sayisi} blok):",
-                    options=list(range(1, blok_sayisi + 1)),
-                    format_func=lambda b: f"Blok {b} / {blok_sayisi}  →  Açık Hex: {iz['bloklar'][b - 1]['acik_blok'].hex().upper()}",
-                    key="enc_blk_sel",
+            if blok_sayisi > 1:
+                if int(st.session_state.get("enc_blk_sel", 1)) > blok_sayisi:
+                    st.session_state["enc_blk_sel"] = 1
+                secili_no = int(
+                    st.selectbox(
+                        f"Yolculuğunu izlemek istediğin 128-bit bloğu seç (Toplam {blok_sayisi} blok):",
+                        options=list(range(1, blok_sayisi + 1)),
+                        format_func=lambda b: f"Blok {b} / {blok_sayisi}  →  Açık Hex: {iz['bloklar'][b - 1]['acik_blok'].hex().upper()}",
+                        key="enc_blk_sel",
+                    )
+                    or 1
                 )
-                or 1
-            )
-            b_iz = iz["bloklar"][secili_no - 1]
+            else:
+                secili_no = 1
 
+            b_iz = iz["bloklar"][secili_no - 1]
             render_unified_journey_board("enc", b_iz, sifreleyici, bicim)
 
             t1_giris = b_iz["sifreleme_izi"]["turlar"][0]["xor_sonrasi"][0][0]
@@ -2270,27 +2387,33 @@ elif aktif_sayfa == "adim":
 
         elif aktif_asama == 4:
             blok_sayisi = len(iz["bloklar"])
-            if int(st.session_state.get("dec_blk_sel", 1)) > blok_sayisi:
-                st.session_state["dec_blk_sel"] = 1
-
-            secili_no = int(
-                st.selectbox(
-                    f"Geri çözümünü izlemek istediğin 128-bit bloğu seç (Toplam {blok_sayisi} blok):",
-                    options=list(range(1, blok_sayisi + 1)),
-                    format_func=lambda b: f"Blok {b} / {blok_sayisi}  →  Şifreli Hex: {iz['bloklar'][b - 1]['sifreli_blok'].hex().upper()}",
-                    key="dec_blk_sel",
+            if blok_sayisi > 1:
+                if int(st.session_state.get("dec_blk_sel", 1)) > blok_sayisi:
+                    st.session_state["dec_blk_sel"] = 1
+                secili_no = int(
+                    st.selectbox(
+                        f"Geri çözümünü izlemek istediğin 128-bit bloğu seç (Toplam {blok_sayisi} blok):",
+                        options=list(range(1, blok_sayisi + 1)),
+                        format_func=lambda b: f"Blok {b} / {blok_sayisi}  →  Şifreli Hex: {iz['bloklar'][b - 1]['sifreli_blok'].hex().upper()}",
+                        key="dec_blk_sel",
+                    )
+                    or 1
                 )
-                or 1
-            )
+            else:
+                secili_no = 1
+
             b_iz = iz["bloklar"][secili_no - 1]
-
-            render_unified_journey_board("dec", b_iz, sifreleyici, bicim)
-
             cozulen_metin = iz["cozulen_veri"].decode("utf-8")
-            if b_iz["eslesti"] and cozulen_metin == iz_metin:
-                st.success(
-                    f"✓ Blok {secili_no} orijinal 128-bit değerlerine birebir geri döndü ve PKCS#7 tamamlaması kaldırıldı → Çözülen Metin: **{cozulen_metin}**"
-                )
+            dogrulandi = bool(b_iz["eslesti"] and cozulen_metin == iz_metin)
+
+            render_unified_journey_board(
+                "dec",
+                b_iz,
+                sifreleyici,
+                bicim,
+                cozulen_metin=cozulen_metin,
+                dogrulandi=dogrulandi,
+            )
 
         st.divider()
         prev_c, mid_c, next_c = st.columns([1.4, 2.2, 1.4])
