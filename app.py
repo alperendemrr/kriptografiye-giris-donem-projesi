@@ -1,5 +1,4 @@
 import html
-import json
 import random
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -46,6 +45,13 @@ DEFAULT_STATE: Dict[str, Any] = {
     "dec_lfsr_in": DEFAULT_LFSR_HEX,
     "dec_plain_out": "",
     "son_cig": 0.0,
+    "lfsr_key_idx": 0,
+    "lfsr_byte_idx": 0,
+    "enc_stage_idx": 0,
+    "enc_sub_idx": 0,
+    "dec_stage_idx": 0,
+    "dec_sub_idx": 0,
+    "inspect_cell": "(0, 0)",
 }
 
 for _r in range(4):
@@ -111,6 +117,58 @@ def tek_bit_boz_anahtar() -> None:
             pass
 
 
+def lfsr_adim_degistir(delta: int, toplam_anahtar: int) -> None:
+    k_idx = int(st.session_state["lfsr_key_idx"])
+    b_idx = int(st.session_state["lfsr_byte_idx"]) + delta
+    if b_idx >= 16:
+        b_idx = 0
+        k_idx = (k_idx + 1) % toplam_anahtar
+    elif b_idx < 0:
+        b_idx = 15
+        k_idx = (k_idx - 1) % toplam_anahtar
+    st.session_state["lfsr_key_idx"] = k_idx
+    st.session_state["lfsr_byte_idx"] = b_idx
+
+
+def lfsr_anahtar_sec(k_idx: int) -> None:
+    st.session_state["lfsr_key_idx"] = k_idx
+    st.session_state["lfsr_byte_idx"] = 0
+
+
+def journey_step(yon: str, delta: int, tur_sayisi: int) -> None:
+    s_key = f"{yon}_stage_idx"
+    sub_key = f"{yon}_sub_idx"
+    toplam_asama = tur_sayisi + 2  # 0: İlk, 1..R: Turlar, R+1: Son
+    s_idx = int(st.session_state[s_key])
+    sub_idx = int(st.session_state[sub_key])
+
+    is_round = 1 <= s_idx <= tur_sayisi
+    if delta > 0:
+        if is_round and sub_idx < 2:
+            sub_idx += 1
+        else:
+            s_idx = (s_idx + 1) % toplam_asama
+            sub_idx = 0
+    else:
+        if is_round and sub_idx > 0:
+            sub_idx -= 1
+        else:
+            s_idx = (s_idx - 1) % toplam_asama
+            sub_idx = 2 if (1 <= s_idx <= tur_sayisi) else 0
+
+    st.session_state[s_key] = s_idx
+    st.session_state[sub_key] = sub_idx
+
+
+def journey_stage_sec(yon: str, s_idx: int) -> None:
+    st.session_state[f"{yon}_stage_idx"] = s_idx
+    st.session_state[f"{yon}_sub_idx"] = 0
+
+
+def journey_sub_sec(yon: str, sub_idx: int) -> None:
+    st.session_state[f"{yon}_sub_idx"] = sub_idx
+
+
 def hucrelerden_matris_oku() -> Tuple[Optional[Matris4x4], Optional[str]]:
     matris: Matris4x4 = []
     for r in range(4):
@@ -145,6 +203,12 @@ def byte_etiketleri_olustur(metin: str, tamamlanmis: bytes) -> List[str]:
     return etiketler
 
 
+def hucre_koordinati_coz(etiket: str) -> Tuple[int, int]:
+    temiz = etiket.strip().strip("()")
+    parcalar = [p.strip() for p in temiz.split(",")]
+    return int(parcalar[0]), int(parcalar[1])
+
+
 def sayfayi_yukari_kaydir() -> None:
     """Aşama veya sekme değiştiğinde ana sayfayı doğrudan en tepeye alır."""
     nonce = time.time_ns()
@@ -175,7 +239,7 @@ def sayfayi_yukari_kaydir() -> None:
 
 
 # =============================================================================
-# ÖZEL CSS — MODERN, MOBİL UYUMLU, SIFIR ÜST ÜSTE BİNME
+# ÖZEL CSS — SIFIR BOŞLUK, SIFIR ÜST ÜSTE BİNME, NET OKUNAKLILIK
 # =============================================================================
 
 CUSTOM_CSS = """
@@ -188,11 +252,6 @@ CUSTOM_CSS = """
     --text-body: #E2E8F0;
 }
 
-@keyframes fadeSlideUp {
-    from { opacity: 0; transform: translateY(10px); }
-    to { opacity: 1; transform: translateY(0); }
-}
-
 @keyframes flowDash {
     to { stroke-dashoffset: -28; }
 }
@@ -202,13 +261,10 @@ CUSTOM_CSS = """
     50% { opacity: 0.45; transform: scale(1.25); }
 }
 
-@keyframes shimmerSweep {
-    0% { left: -120%; }
-    100% { left: 140%; }
-}
-
 html, body, [data-testid="stAppViewContainer"] {
-    background: radial-gradient(ellipse at 18% 0%, #13203D 0%, #070C18 52%, #050810 100%) !important;
+    background: #070C18 !important;
+    background-image: radial-gradient(ellipse at 18% 0%, #13203D 0%, #070C18 55%, #050810 100%) !important;
+    background-attachment: fixed !important;
     color: var(--text-bright) !important;
     font-family: 'Plus Jakarta Sans', sans-serif !important;
     font-size: 16px !important;
@@ -216,7 +272,7 @@ html, body, [data-testid="stAppViewContainer"] {
 
 p, li, span, label, .stMarkdown {
     color: var(--text-body);
-    line-height: 1.62;
+    line-height: 1.6;
 }
 
 h1, h2, h3, h4, h5 {
@@ -235,8 +291,7 @@ h1, h2, h3, h4, h5 {
 }
 
 [data-testid="stHeader"] {
-    background: rgba(6, 10, 20, 0.82) !important;
-    backdrop-filter: blur(12px);
+    background: rgba(6, 10, 20, 0.85) !important;
 }
 
 [data-testid="stSidebar"] {
@@ -244,17 +299,13 @@ h1, h2, h3, h4, h5 {
     border-right: 1px solid rgba(56, 189, 248, 0.22) !important;
 }
 
-/* Iframe dış kapsayıcıları yüksekliği asla kilitlemesin (üst üste binmeyi önler) */
-[data-testid="stElementContainer"]:has(iframe),
-[data-testid="stIFrame"] {
-    height: auto !important;
-    overflow: visible !important;
-}
-
-[data-testid="stElementContainer"]:has(iframe) iframe {
-    display: block !important;
-    width: 100% !important;
-    border: none !important;
+/* Gizli scroll iframe'inin boşluk bırakmasını engelle */
+[data-testid="stElementContainer"]:has(iframe[height="0"]) {
+    height: 0 !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
 }
 
 /* Sol Menüde Gerçek 4x4 Matris Çerçevesi */
@@ -324,48 +375,30 @@ h1, h2, h3, h4, h5 {
 }
 
 .stButton > button {
-    position: relative;
-    overflow: hidden;
-    border-radius: 13px !important;
+    border-radius: 12px !important;
     font-weight: 700 !important;
-    font-size: 0.94rem !important;
-    padding: 0.68rem 1.05rem !important;
-    transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1) !important;
+    font-size: 0.9rem !important;
+    padding: 0.62rem 0.9rem !important;
+    transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease !important;
 }
 
 .stButton > button[kind="primary"] {
     background: linear-gradient(135deg, #0891B2 0%, #2563EB 54%, #4F46E5 100%) !important;
     color: #FFFFFF !important;
     border: 1.5px solid rgba(103, 232, 249, 0.75) !important;
-    box-shadow: 0 8px 24px rgba(14, 165, 233, 0.38) !important;
-}
-
-.stButton > button[kind="primary"]::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: -120%;
-    width: 60%;
-    height: 100%;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.26), transparent);
-    transform: skewX(-22deg);
+    box-shadow: 0 6px 20px rgba(14, 165, 233, 0.34) !important;
 }
 
 .stButton > button[kind="primary"]:hover {
     transform: translateY(-2px);
-    box-shadow: 0 12px 30px rgba(6, 182, 212, 0.52) !important;
+    box-shadow: 0 10px 26px rgba(6, 182, 212, 0.48) !important;
     border-color: #A5F3FC !important;
-}
-
-.stButton > button[kind="primary"]:hover::after {
-    animation: shimmerSweep 0.75s ease forwards;
 }
 
 .stButton > button[kind="secondary"] {
     background: linear-gradient(145deg, #15223B 0%, #0E172A 100%) !important;
     color: #E2E8F0 !important;
     border: 1.5px solid rgba(148, 163, 184, 0.3) !important;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28) !important;
 }
 
 .stButton > button[kind="secondary"]:hover {
@@ -373,7 +406,6 @@ h1, h2, h3, h4, h5 {
     background: linear-gradient(145deg, #1E3258 0%, #142340 100%) !important;
     border-color: #38BDF8 !important;
     color: #FFFFFF !important;
-    box-shadow: 0 8px 22px rgba(56, 189, 248, 0.24) !important;
 }
 
 [data-testid="stMetric"] {
@@ -381,8 +413,6 @@ h1, h2, h3, h4, h5 {
     border: 1px solid rgba(56, 189, 248, 0.26);
     border-radius: 15px;
     padding: 16px 20px;
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3);
-    animation: fadeSlideUp 0.35s ease both;
 }
 
 [data-testid="stMetricLabel"] p {
@@ -403,13 +433,12 @@ h1, h2, h3, h4, h5 {
     border: 1px solid rgba(56, 189, 248, 0.38);
     border-radius: 20px;
     padding: 20px 26px;
-    margin-bottom: 16px;
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
-    animation: fadeSlideUp 0.4s ease both;
+    margin-bottom: 14px;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.38);
 }
 
 .hero-title {
-    font-size: 1.92rem;
+    font-size: 1.9rem;
     font-weight: 800;
     letter-spacing: -0.025em;
     background: linear-gradient(90deg, #FFFFFF 0%, #67E8F9 52%, #C7D2FE 100%);
@@ -418,263 +447,288 @@ h1, h2, h3, h4, h5 {
     margin: 0 0 6px 0;
 }
 
-.hero-sub {
-    color: #E2E8F0;
-    font-size: 0.96rem;
-    margin: 0 0 14px 0;
-    line-height: 1.55;
-}
-
+.hero-sub { color: #E2E8F0; font-size: 0.95rem; margin: 0 0 14px 0; line-height: 1.55; }
 .badge-row { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 12px;
-    border-radius: 999px;
-    font-size: 0.78rem;
-    font-weight: 700;
-    font-family: 'JetBrains Mono', monospace;
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 12px; border-radius: 999px;
+    font-size: 0.78rem; font-weight: 700; font-family: 'JetBrains Mono', monospace;
 }
-
 .pill-cyan { background: rgba(34, 211, 238, 0.16); color: #A5F3FC; border: 1px solid rgba(34, 211, 238, 0.45); }
 .pill-amber { background: rgba(251, 191, 36, 0.16); color: #FEF08A; border: 1px solid rgba(251, 191, 36, 0.45); }
 .pill-indigo { background: rgba(129, 140, 248, 0.2); color: #E0E7FF; border: 1px solid rgba(129, 140, 248, 0.5); }
 .pill-emerald { background: rgba(52, 211, 153, 0.16); color: #A7F3D0; border: 1px solid rgba(52, 211, 153, 0.45); }
 
 .nav-bar-label {
-    font-size: 0.78rem;
-    font-weight: 800;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: #67E8F9;
-    margin: 4px 0 8px 2px;
+    font-size: 0.78rem; font-weight: 800; letter-spacing: 0.12em;
+    text-transform: uppercase; color: #67E8F9; margin: 4px 0 8px 2px;
 }
 
 .nav-divider {
     height: 2px;
     background: linear-gradient(90deg, rgba(34, 211, 238, 0.65), rgba(99, 102, 241, 0.45), transparent);
-    border-radius: 999px;
-    margin: 10px 0 22px 0;
+    border-radius: 999px; margin: 10px 0 20px 0;
 }
 
 .progress-track {
-    width: 100%;
-    height: 7px;
-    background: rgba(30, 41, 59, 0.9);
-    border-radius: 999px;
-    overflow: hidden;
-    margin: 8px 0 18px 0;
+    width: 100%; height: 7px; background: rgba(30, 41, 59, 0.9);
+    border-radius: 999px; overflow: hidden; margin: 8px 0 16px 0;
     border: 1px solid rgba(148, 163, 184, 0.2);
 }
 
 .progress-fill {
-    height: 100%;
-    background: linear-gradient(90deg, #06B6D4, #3B82F6, #818CF8);
+    height: 100%; background: linear-gradient(90deg, #06B6D4, #3B82F6, #818CF8);
     border-radius: 999px;
-    transition: width 0.35s ease;
-    box-shadow: 0 0 12px rgba(34, 211, 238, 0.6);
 }
 
 .step-frame-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 10px;
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 10px;
     background: linear-gradient(95deg, var(--step-bg, rgba(34, 211, 238, 0.16)), rgba(15, 23, 42, 0.95));
     border: 1.5px solid var(--step-color, #22D3EE);
     border-left: 6px solid var(--step-color, #22D3EE);
-    border-radius: 14px;
-    padding: 13px 18px;
-    margin-top: 8px;
-    margin-bottom: 10px;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
-    animation: fadeSlideUp 0.35s ease both;
+    border-radius: 14px; padding: 13px 18px; margin: 8px 0 12px 0;
 }
 
 .step-badge {
-    display: inline-flex;
-    align-items: center;
-    background: var(--step-color, #22D3EE);
-    color: #06101D;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.8rem;
-    font-weight: 800;
-    padding: 4px 10px;
-    border-radius: 8px;
-    margin-right: 10px;
-    letter-spacing: 0.04em;
+    display: inline-flex; align-items: center; background: var(--step-color, #22D3EE);
+    color: #06101D; font-family: 'JetBrains Mono', monospace; font-size: 0.8rem;
+    font-weight: 800; padding: 4px 10px; border-radius: 8px; margin-right: 10px;
 }
 
-.step-title { font-size: 1.06rem; font-weight: 800; color: #FFFFFF; }
-.step-sub { font-size: 0.86rem; color: #CBD5E1; font-weight: 600; }
+.step-title { font-size: 1.05rem; font-weight: 800; color: #FFFFFF; }
+.step-sub { font-size: 0.85rem; color: #CBD5E1; font-weight: 600; }
 
 .step-connector {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    margin: 14px 0 10px 0;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.84rem;
-    font-weight: 700;
+    display: flex; align-items: center; justify-content: center; gap: 12px;
+    margin: 18px 0 12px 0; font-family: 'JetBrains Mono', monospace; font-size: 0.84rem; font-weight: 700;
 }
 
 .step-connector-line {
-    flex: 1;
-    height: 1px;
+    flex: 1; height: 1px;
     background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.45), transparent);
 }
 
 .step-arrow-pill {
-    background: rgba(14, 165, 233, 0.14);
-    border: 1px solid rgba(56, 189, 248, 0.45);
-    color: #7DD3FC;
-    padding: 4px 14px;
-    border-radius: 999px;
+    background: rgba(14, 165, 233, 0.14); border: 1px solid rgba(56, 189, 248, 0.45);
+    color: #7DD3FC; padding: 4px 14px; border-radius: 999px;
 }
 
 .status-box {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 10px 12px;
-    border-radius: 11px;
-    font-size: 0.84rem;
-    font-weight: 700;
-    margin-top: 8px;
+    display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+    border-radius: 11px; font-size: 0.84rem; font-weight: 700; margin-top: 8px;
 }
-
 .status-ok { background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(52, 211, 153, 0.45); color: #A7F3D0; }
 .status-err { background: rgba(244, 63, 94, 0.15); border: 1px solid rgba(251, 113, 133, 0.5); color: #FECDD3; }
 .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; animation: statusDot 1.6s ease-in-out infinite; }
 
 .glass-card {
-    background: rgba(14, 23, 41, 0.92);
-    border: 1px solid var(--border-soft);
-    border-radius: 16px;
-    padding: 16px 20px;
-    margin: 12px 0;
-    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
-    animation: fadeSlideUp 0.35s ease both;
+    background: rgba(14, 23, 41, 0.94); border: 1px solid var(--border-soft);
+    border-radius: 16px; padding: 16px 20px; margin: 10px 0;
 }
 
 .formula-callout {
     background: linear-gradient(95deg, rgba(6, 182, 212, 0.14), rgba(79, 70, 229, 0.09));
-    border-left: 4px solid #22D3EE;
-    border-radius: 0 12px 12px 0;
-    padding: 13px 16px;
-    margin: 10px 0 12px 0;
-    font-size: 0.95rem;
-    color: #F1F5F9;
-    line-height: 1.72;
+    border-left: 4px solid #22D3EE; border-radius: 0 12px 12px 0;
+    padding: 13px 16px; margin: 8px 0 12px 0; font-size: 0.94rem;
+    color: #F1F5F9; line-height: 1.7;
 }
 
 .mono {
-    font-family: 'JetBrains Mono', monospace;
-    color: #67E8F9;
-    font-weight: 700;
-    background: rgba(8, 51, 68, 0.58);
-    padding: 2px 7px;
-    border-radius: 6px;
+    font-family: 'JetBrains Mono', monospace; color: #67E8F9; font-weight: 700;
+    background: rgba(8, 51, 68, 0.58); padding: 2px 7px; border-radius: 6px;
 }
 
 .flow-line { stroke-dasharray: 8 6; animation: flowDash 1.1s linear infinite; }
-.stage-node { transition: transform 0.22s ease, filter 0.22s ease; transform-box: fill-box; transform-origin: center; }
-.stage-node:hover { transform: translateY(-4px) scale(1.03); filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.55)); }
 
+/* Geniş, Net Yatay Matris Denklem Şeridi */
 .eq-strip {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 14px;
-    background: rgba(7, 12, 24, 0.86);
-    border: 1px solid rgba(148, 163, 184, 0.22);
-    border-radius: 16px;
-    padding: 18px 14px;
-    margin: 10px 0;
-    animation: fadeSlideUp 0.32s ease both;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+    gap: 16px; background: rgba(7, 12, 24, 0.88);
+    border: 1px solid rgba(148, 163, 184, 0.24); border-radius: 16px;
+    padding: 18px 16px; margin: 10px 0;
 }
 
 .eq-op {
-    font-size: 1.7rem;
-    font-weight: 800;
-    color: #67E8F9;
-    font-family: 'JetBrains Mono', monospace;
-    padding: 0 4px;
+    font-size: 1.9rem; font-weight: 800; color: #67E8F9;
+    font-family: 'JetBrains Mono', monospace; padding: 0 4px;
 }
 
 .mat-card {
     background: linear-gradient(160deg, #13203A 0%, #0D1629 100%);
     border: 1px solid rgba(148, 163, 184, 0.28);
     border-top: 3.5px solid var(--mat-accent, #22D3EE);
-    border-radius: 14px;
-    padding: 11px 14px 13px 14px;
-    text-align: center;
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.32);
+    border-radius: 14px; padding: 11px 14px 13px 14px; text-align: center;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
 }
 
 .mat-src {
-    display: inline-block;
-    font-size: 0.7rem;
-    font-weight: 800;
-    color: var(--mat-accent, #22D3EE);
-    background: rgba(15, 23, 42, 0.85);
-    border: 1px solid var(--mat-accent, #22D3EE);
-    border-radius: 999px;
-    padding: 2px 9px;
-    margin-bottom: 5px;
+    display: inline-block; font-size: 0.72rem; font-weight: 800;
+    color: var(--mat-accent, #22D3EE); background: rgba(15, 23, 42, 0.88);
+    border: 1px solid var(--mat-accent, #22D3EE); border-radius: 999px;
+    padding: 2px 10px; margin-bottom: 5px;
 }
 
-.mat-title { font-size: 0.88rem; font-weight: 800; color: #F8FAFC; margin-bottom: 8px; }
+.mat-title { font-size: 0.9rem; font-weight: 800; color: #F8FAFC; margin-bottom: 8px; }
 
 .mat4-grid {
-    display: inline-grid;
-    grid-template-columns: repeat(4, 44px);
-    gap: 5px;
-    padding: 7px 9px;
-    border-left: 3px solid var(--mat-accent, #22D3EE);
+    display: inline-grid; grid-template-columns: repeat(4, 46px); gap: 5px;
+    padding: 7px 9px; border-left: 3px solid var(--mat-accent, #22D3EE);
     border-right: 3px solid var(--mat-accent, #22D3EE);
-    border-radius: 8px;
-    background: rgba(2, 6, 23, 0.65);
+    border-radius: 8px; background: rgba(2, 6, 23, 0.68);
 }
 
 .mat-cell {
-    background: rgba(30, 41, 59, 0.92);
-    color: #FFFFFF;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.88rem;
-    font-weight: 800;
-    padding: 6px 2px;
-    border-radius: 6px;
-    border: 1px solid rgba(148, 163, 184, 0.22);
+    background: rgba(30, 41, 59, 0.92); color: #FFFFFF;
+    font-family: 'JetBrains Mono', monospace; font-size: 0.9rem; font-weight: 800;
+    padding: 6px 2px; border-radius: 6px; border: 1px solid rgba(148, 163, 184, 0.22);
 }
 
+.mat-cell-hi {
+    background: #22D3EE !important; color: #04101F !important;
+    border-color: #FFFFFF !important;
+    box-shadow: 0 0 12px rgba(34, 211, 238, 0.75);
+}
+
+.mat-cell-row {
+    background: rgba(251, 113, 133, 0.32) !important; color: #FFE4E6 !important;
+    border-color: #FB7185 !important;
+}
+
+.mat-cell-col {
+    background: rgba(52, 211, 153, 0.28) !important; color: #D1FAE5 !important;
+    border-color: #34D399 !important;
+}
+
+/* Alt Alta Hizalı 8-Bit XOR Büyüteç Kutusu */
+.zoom-box {
+    background: linear-gradient(155deg, #101C34 0%, #091224 100%);
+    border: 1.5px solid var(--zc, #22D3EE); border-radius: 15px;
+    padding: 16px 20px; margin: 10px 0 14px 0;
+}
+
+.zoom-title {
+    font-size: 0.98rem; font-weight: 800; color: #FFFFFF; margin-bottom: 6px;
+}
+
+.zoom-rule {
+    font-size: 0.85rem; color: #CBD5E1; margin-bottom: 12px;
+}
+
+.xor-stack {
+    display: flex; flex-direction: column; gap: 8px;
+    background: rgba(5, 10, 20, 0.78); border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 12px; padding: 14px 16px;
+    font-family: 'JetBrains Mono', monospace;
+}
+
+.xor-row {
+    display: flex; flex-wrap: wrap; align-items: center;
+    justify-content: space-between; gap: 10px;
+}
+
+.xor-meta {
+    display: flex; align-items: center; gap: 10px; min-width: 235px;
+}
+
+.xor-lbl { font-size: 0.84rem; font-weight: 800; color: #E2E8F0; min-width: 145px; }
+.xor-val { font-size: 0.88rem; font-weight: 800; }
+
+.bit-row { display: inline-flex; gap: 5px; }
+
+.bb {
+    width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 7px; font-size: 0.94rem; font-weight: 800;
+}
+.bb-in { background: rgba(56, 189, 248, 0.2); color: #BAE6FD; border: 1px solid rgba(56, 189, 248, 0.5); }
+.bb-key { background: rgba(251, 191, 36, 0.2); color: #FEF08A; border: 1px solid rgba(251, 191, 36, 0.5); }
+.bb-out { background: rgba(16, 185, 129, 0.26); color: #A7F3D0; border: 1.5px solid #34D399; }
+
+.xor-divider {
+    height: 2px;
+    background: linear-gradient(90deg, rgba(148, 163, 184, 0.25), rgba(52, 211, 153, 0.75));
+    margin: 2px 0;
+}
+
+/* LFSR Sade Görsel Akış */
+.lfsr-card {
+    background: rgba(8, 14, 27, 0.92); border: 1px solid rgba(56, 189, 248, 0.3);
+    border-radius: 16px; padding: 16px 18px; margin: 10px 0;
+}
+
+.lfsr-stage-lbl {
+    font-size: 0.8rem; font-weight: 800; letter-spacing: 0.04em;
+    color: #93C5FD; margin-bottom: 7px; text-transform: uppercase;
+}
+
+.reg-strip {
+    display: grid; grid-template-columns: repeat(16, minmax(0, 1fr));
+    gap: 4px; margin-bottom: 8px;
+}
+
+@media (max-width: 960px) {
+    .reg-strip { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+    .reg-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+.reg-box {
+    background: #0F172A; border: 1px solid #334155; border-radius: 7px;
+    padding: 5px 2px; text-align: center; font-family: 'JetBrains Mono', monospace;
+}
+.reg-box-out {
+    background: rgba(16, 185, 129, 0.24); border: 1.5px solid #34D399;
+    box-shadow: 0 0 10px rgba(16, 185, 129, 0.35);
+}
+.reg-box-new {
+    background: rgba(167, 139, 250, 0.25); border: 1.5px solid #A78BFA;
+    box-shadow: 0 0 10px rgba(167, 139, 250, 0.35);
+}
+.reg-idx { display: block; font-size: 0.62rem; color: #94A3B8; font-weight: 700; }
+.reg-hex { font-size: 0.86rem; color: #FFFFFF; font-weight: 800; }
+.reg-box-out .reg-hex { color: #6EE7B7; }
+.reg-box-new .reg-hex { color: #DDD6FE; }
+
+.shift-note {
+    text-align: center; background: rgba(251, 191, 36, 0.12);
+    border: 1px dashed rgba(251, 191, 36, 0.5); color: #FEF08A;
+    border-radius: 10px; padding: 7px 12px; margin: 8px 0 12px 0;
+    font-size: 0.84rem; font-weight: 700;
+}
+
+.filter-cards {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px; margin: 12px 0;
+}
+
+.fstep {
+    background: rgba(15, 23, 42, 0.94); border: 1.5px solid var(--fc, #38BDF8);
+    border-radius: 12px; padding: 11px 14px; text-align: center;
+}
+.fstep-lbl { font-size: 0.76rem; font-weight: 800; color: var(--fc, #38BDF8); margin-bottom: 4px; text-transform: uppercase; }
+.fstep-main { font-family: 'JetBrains Mono', monospace; font-size: 0.96rem; font-weight: 800; color: #FFFFFF; }
+.fstep-sub { font-size: 0.78rem; color: #CBD5E1; margin-top: 3px; }
+
+/* 16-Byte Blok Görünümü */
 .block-strip { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
 .byte-block { background: #0A1222; border: 1px solid rgba(56, 189, 248, 0.34); border-radius: 12px; padding: 10px 12px; width: 100%; }
 .byte-block-lbl { font-size: 0.84rem; font-weight: 800; color: #93C5FD; margin-bottom: 8px; }
 .byte-grid16 { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 6px; }
 .b-chip {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.8rem;
-    font-weight: 700;
-    padding: 5px 7px;
-    border-radius: 7px;
-    background: #172554;
-    color: #E0F2FE;
-    border: 1px solid rgba(56, 189, 248, 0.45);
-    text-align: center;
+    font-family: 'JetBrains Mono', monospace; font-size: 0.8rem; font-weight: 700;
+    padding: 5px 7px; border-radius: 7px; background: #172554; color: #E0F2FE;
+    border: 1px solid rgba(56, 189, 248, 0.45); text-align: center;
 }
 .b-chip-pad { background: #451A03; color: #FEF08A; border: 1px solid rgba(251, 191, 36, 0.6); }
 
-.pro-table-wrap { overflow-x: auto; border-radius: 13px; border: 1px solid rgba(148, 163, 184, 0.26); background: #0A1222; margin: 12px 0; }
-.pro-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; font-family: 'JetBrains Mono', monospace; }
-.pro-table th { background: #14223E; color: #BAE6FD; padding: 11px 8px; text-align: center; font-weight: 800; border-bottom: 1.5px solid rgba(56, 189, 248, 0.28); }
-.pro-table td { padding: 9px 7px; text-align: center; color: #F1F5F9; border-bottom: 1px solid rgba(148, 163, 184, 0.12); }
+.pro-table-wrap { overflow-x: auto; border-radius: 13px; border: 1px solid rgba(148, 163, 184, 0.26); background: #0A1222; margin: 10px 0; }
+.pro-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; font-family: 'JetBrains Mono', monospace; }
+.pro-table th { background: #14223E; color: #BAE6FD; padding: 10px 8px; text-align: center; font-weight: 800; border-bottom: 1.5px solid rgba(56, 189, 248, 0.28); }
+.pro-table td { padding: 8px 6px; text-align: center; color: #F1F5F9; border-bottom: 1px solid rgba(148, 163, 184, 0.12); }
 .pro-table tr:hover td { background: rgba(34, 211, 238, 0.09); }
+.pro-table tr.row-hi td { background: rgba(34, 211, 238, 0.2) !important; color: #FFFFFF !important; font-weight: 800; }
 
 .sbox-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-family: 'JetBrains Mono', monospace; font-size: 0.8rem; text-align: center; background: #080E1B; }
 .sbox-table th { background: #152442; color: #CBD5E1; padding: 6px 2px; font-weight: 800; border: 1px solid rgba(148, 163, 184, 0.18); }
@@ -682,6 +736,12 @@ h1, h2, h3, h4, h5 {
 .sbox-rc { background: rgba(34, 211, 238, 0.16) !important; color: #FFFFFF !important; font-weight: 700; }
 .sbox-hdr-hi { background: rgba(251, 191, 36, 0.34) !important; color: #FEF08A !important; font-weight: 900; }
 .sbox-hit { background: #10B981 !important; color: #022C22 !important; font-weight: 900; box-shadow: 0 0 12px rgba(16, 185, 129, 0.85); }
+
+.gf-term-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; font-family: 'JetBrains Mono', monospace; font-size: 0.86rem; }
+.gf-term-row {
+    background: rgba(15, 23, 42, 0.9); border-left: 3px solid #FB7185;
+    border-radius: 0 8px 8px 0; padding: 7px 11px; color: #F1F5F9;
+}
 </style>
 """
 
@@ -695,7 +755,7 @@ render_html(CUSTOM_CSS)
 
 
 # =============================================================================
-# GÖRSEL BİLEŞENLER
+# GÖRSEL BİLEŞENLER (SAF STREAMLIT — SIFIR IFRAME, SIFIR TAŞMA)
 # =============================================================================
 
 def render_step_header(rozet: str, baslik: str, alt_bilgi: str, renk: str, bg_rgba: str) -> None:
@@ -720,1221 +780,30 @@ def render_step_connector(etiket: str = "▼ Sonraki Adıma Geçiş") -> None:
     """)
 
 
-def render_pipeline_svg(tur_sayisi: int) -> None:
-    svg = f"""
-    <div class="glass-card" style="padding:14px 16px 10px 16px;">
-    <svg viewBox="0 0 960 142" width="100%" xmlns="http://www.w3.org/2000/svg" style="font-family:'Plus Jakarta Sans',sans-serif;">
-    <defs>
-    <marker id="arrFlow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-    <path d="M 0 1 L 10 5 L 0 9 z" fill="#38BDF8"/>
-    </marker>
-    <linearGradient id="gPanel" x1="0" y1="0" x2="1" y2="1">
-    <stop offset="0%" stop-color="#172554" stop-opacity="0.55"/>
-    <stop offset="100%" stop-color="#0B1220" stop-opacity="0.92"/>
-    </linearGradient>
-    </defs>
-
-    <rect x="294" y="10" width="464" height="118" rx="16" fill="url(#gPanel)" stroke="#38BDF8" stroke-dasharray="7 5" stroke-width="1.6" stroke-opacity="0.72"/>
-    <text x="526" y="31" fill="#A5F3FC" font-size="12.5" font-weight="800" text-anchor="middle" letter-spacing="0.4">TEKRARLANAN ŞİFRELEME TURU (r = 1 .. {tur_sayisi})</text>
-
-    <g class="stage-node">
-    <rect x="8" y="46" width="118" height="62" rx="12" fill="#0F172A" stroke="#94A3B8" stroke-width="1.8"/>
-    <text x="67" y="72" fill="#FFFFFF" font-size="13" font-weight="800" text-anchor="middle">Açık Blok Pᵢ</text>
-    <text x="67" y="93" fill="#CBD5E1" font-size="10.8" font-weight="600" text-anchor="middle">4×4 (128-bit)</text>
-    </g>
-    <line class="flow-line" x1="126" y1="77" x2="152" y2="77" stroke="#38BDF8" stroke-width="2.4" marker-end="url(#arrFlow)"/>
-
-    <g class="stage-node">
-    <rect x="156" y="46" width="118" height="62" rx="12" fill="#172554" stroke="#60A5FA" stroke-width="1.8"/>
-    <text x="215" y="72" fill="#EFF6FF" font-size="12.5" font-weight="800" text-anchor="middle">CBC XOR</text>
-    <text x="215" y="93" fill="#BAE6FD" font-size="10.8" font-weight="600" text-anchor="middle">IV / Cᵢ₋₁ (16B)</text>
-    </g>
-    <line class="flow-line" x1="274" y1="77" x2="306" y2="77" stroke="#38BDF8" stroke-width="2.4" marker-end="url(#arrFlow)"/>
-
-    <g class="stage-node">
-    <rect x="310" y="46" width="128" height="62" rx="12" fill="#2E1065" stroke="#A78BFA" stroke-width="1.8"/>
-    <text x="374" y="72" fill="#F5F3FF" font-size="12.5" font-weight="800" text-anchor="middle">1. XOR Kᵣ</text>
-    <text x="374" y="93" fill="#DDD6FE" font-size="10.6" font-weight="600" text-anchor="middle">128b Filtreli LFSR</text>
-    </g>
-    <line class="flow-line" x1="438" y1="77" x2="458" y2="77" stroke="#38BDF8" stroke-width="2.4" marker-end="url(#arrFlow)"/>
-
-    <g class="stage-node">
-    <rect x="462" y="46" width="124" height="62" rx="12" fill="#064E3B" stroke="#34D399" stroke-width="1.8"/>
-    <text x="524" y="72" fill="#ECFDF5" font-size="12.5" font-weight="800" text-anchor="middle">2. S-Kutusu</text>
-    <text x="524" y="93" fill="#A7F3D0" font-size="10.8" font-weight="600" text-anchor="middle">AES Karıştırma</text>
-    </g>
-    <line class="flow-line" x1="586" y1="77" x2="606" y2="77" stroke="#38BDF8" stroke-width="2.4" marker-end="url(#arrFlow)"/>
-
-    <g class="stage-node">
-    <rect x="610" y="46" width="134" height="62" rx="12" fill="#4C0519" stroke="#FB7185" stroke-width="1.8"/>
-    <text x="677" y="72" fill="#FFF1F2" font-size="12.5" font-weight="800" text-anchor="middle">3. (A·S)ᵀ</text>
-    <text x="677" y="93" fill="#FECDD3" font-size="10.8" font-weight="600" text-anchor="middle">GF(2⁸) 4×4 Hill</text>
-    </g>
-    <line class="flow-line" x1="744" y1="77" x2="788" y2="77" stroke="#38BDF8" stroke-width="2.4" marker-end="url(#arrFlow)"/>
-
-    <g class="stage-node">
-    <rect x="792" y="46" width="158" height="62" rx="12" fill="#083344" stroke="#22D3EE" stroke-width="2.2"/>
-    <text x="871" y="72" fill="#ECFEFF" font-size="12.5" font-weight="800" text-anchor="middle">Son XOR K_{tur_sayisi + 1}</text>
-    <text x="871" y="93" fill="#A5F3FC" font-size="10.8" font-weight="700" text-anchor="middle">→ Şifreli Blok Cᵢ</text>
-    </g>
-    </svg>
-    </div>
-    """
-    render_html(svg)
-
-
-def render_interactive_lfsr_studio(sifreleyici: KMH128) -> None:
-    """
-    128-bit Doğrusal Olmayan Filtreli LFSR stüdyosu.
-    Dış kapsayıcıyı dinamik boyutlandırarak masaüstü ve mobilde üst üste binmeyi önler.
-    """
-    toplam_anahtar = len(sifreleyici.tur_anahtarlari)
-    keys_payload: List[Dict[str, Any]] = []
-    for k_idx in range(toplam_anahtar):
-        kayitlar = sifreleyici.anahtar_uretim_izi[k_idx]
-        keys_payload.append({
-            "round": k_idx + 1,
-            "is_final": k_idx == sifreleyici.tur_sayisi,
-            "matrix": sifreleyici.tur_anahtarlari[k_idx],
-            "bytes": kayitlar,
-        })
-
-    payload_json = json.dumps({"keys": keys_payload}, ensure_ascii=False)
-
-    template = r"""<!DOCTYPE html>
-<html lang="tr">
-<head>
-<meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<style>
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@600;700;800&display=swap');
-* { box-sizing: border-box; margin: 0; padding: 0; }
-html, body {
-    width: 100%;
-    background: transparent;
-    color: #F8FAFC;
-    font-family: 'Plus Jakarta Sans', sans-serif;
-    overflow: hidden;
-    padding: 2px;
-}
-.studio {
-    width: 100%;
-    background: linear-gradient(160deg, #0D172B 0%, #091121 100%);
-    border: 1px solid rgba(56, 189, 248, 0.34);
-    border-radius: 16px;
-    padding: 15px 16px;
-    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
-}
-.toolbar {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-    gap: 10px; margin-bottom: 11px; padding-bottom: 10px;
-    border-bottom: 1px solid rgba(148, 163, 184, 0.18);
-}
-.title-grp h3 { font-size: 1.02rem; font-weight: 800; color: #FFFFFF; margin-bottom: 2px; }
-.title-grp p { font-size: 0.81rem; color: #CBD5E1; }
-.btn-grp { display: flex; flex-wrap: wrap; gap: 6px; }
-.btn {
-    border: 1px solid rgba(148, 163, 184, 0.34);
-    background: linear-gradient(145deg, #172542, #101A30);
-    color: #F8FAFC; font-family: 'Plus Jakarta Sans', sans-serif;
-    font-size: 0.81rem; font-weight: 700; padding: 7px 11px;
-    border-radius: 10px; cursor: pointer; transition: all 0.18s ease;
-}
-.btn:hover { transform: translateY(-2px); border-color: #38BDF8; }
-.btn-play {
-    background: linear-gradient(135deg, #0891B2, #2563EB, #4F46E5);
-    border-color: rgba(103, 232, 249, 0.65); min-width: 132px;
-}
-.btn-play.playing { background: linear-gradient(135deg, #D97706, #EA580C); border-color: #FDE68A; }
-
-.ktabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-.ktab {
-    border: 1px solid rgba(148, 163, 184, 0.32);
-    background: #111C33; color: #CBD5E1;
-    font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; font-weight: 800;
-    padding: 5px 10px; border-radius: 9px; cursor: pointer; transition: all 0.18s ease;
-}
-.ktab:hover { border-color: #38BDF8; color: #FFFFFF; }
-.ktab.active {
-    background: linear-gradient(135deg, #0891B2, #4F46E5);
-    border-color: #67E8F9; color: #FFFFFF;
-}
-
-.visual-grid {
-    display: grid;
-    grid-template-columns: 1.55fr 1fr;
-    gap: 12px;
-    margin-bottom: 12px;
-}
-@media (max-width: 820px) {
-    .visual-grid { grid-template-columns: 1fr; }
-}
-.box {
-    background: rgba(6, 11, 22, 0.8);
-    border: 1px solid rgba(148, 163, 184, 0.22);
-    border-radius: 13px;
-    padding: 12px 13px;
-    min-width: 0;
-}
-.box-lbl {
-    font-size: 0.74rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
-    color: #93C5FD; margin-bottom: 8px;
-}
-.reg16 {
-    display: grid;
-    grid-template-columns: repeat(8, minmax(0, 1fr));
-    gap: 5px;
-    margin-bottom: 10px;
-}
-@media (max-width: 520px) {
-    .reg16 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-}
-.rcell {
-    background: #0F172A; border: 1px solid #334155; border-radius: 7px;
-    padding: 5px 2px; text-align: center; font-family: 'JetBrains Mono', monospace;
-}
-.rcell.tap { background: #352105; border-color: #FBBF24; }
-.rcell.sag { background: #1E1B4B; border-color: #818CF8; }
-.r-idx { font-size: 0.6rem; color: #94A3B8; font-weight: 700; display: block; }
-.r-val { font-size: 0.84rem; color: #FFFFFF; font-weight: 800; }
-.rcell.tap .r-val { color: #FEF08A; }
-.rcell.sag .r-val { color: #E0E7FF; }
-
-.filter-flow {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px;
-    background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(56, 189, 248, 0.25);
-    border-radius: 10px; padding: 9px 8px; font-family: 'JetBrains Mono', monospace; font-size: 0.78rem;
-}
-.fpill { padding: 5px 8px; border-radius: 8px; font-weight: 800; text-align: center; }
-.fp-green { background: rgba(16, 185, 129, 0.18); border: 1px solid #34D399; color: #A7F3D0; }
-.fp-ind { background: rgba(129, 140, 248, 0.2); border: 1px solid #818CF8; color: #E0E7FF; }
-.fp-cyan { background: rgba(34, 211, 238, 0.22); border: 1.5px solid #22D3EE; color: #FFFFFF; }
-
-.kmat-wrap { display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.kmat-grid {
-    display: grid; grid-template-columns: repeat(4, 52px); gap: 6px;
-    padding: 8px 10px; border-left: 3px solid #A78BFA; border-right: 3px solid #A78BFA;
-    border-radius: 9px; background: #050A14; font-family: 'JetBrains Mono', monospace;
-}
-.km-cell {
-    background: #13203A; border: 1px solid rgba(148, 163, 184, 0.24); border-radius: 6px;
-    padding: 7px 2px; text-align: center; font-size: 0.88rem; font-weight: 800; color: #94A3B8;
-    cursor: pointer; transition: all 0.18s ease;
-}
-.km-cell.filled { color: #FFFFFF; background: #1E293B; border-color: rgba(167, 139, 250, 0.45); }
-.km-cell.cur-cell {
-    background: #22D3EE; color: #05101F; border-color: #FFFFFF;
-    transform: scale(1.08); box-shadow: 0 0 14px rgba(34, 211, 238, 0.75);
-}
-
-.tbl-wrap { width: 100%; border-radius: 12px; border: 1px solid rgba(148, 163, 184, 0.24); background: #080E1B; overflow-x: auto; }
-table { width: 100%; min-width: 560px; table-layout: fixed; border-collapse: collapse; font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; }
-th { background: #142340; color: #BAE6FD; padding: 7px 3px; font-weight: 800; border-bottom: 1.5px solid rgba(56, 189, 248, 0.25); }
-td { padding: 5px 3px; text-align: center; color: #E2E8F0; border-bottom: 1px solid rgba(148, 163, 184, 0.1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-tbody tr { cursor: pointer; }
-tbody tr:hover td { background: rgba(56, 189, 248, 0.12); }
-tr.active-row td {
-    background: rgba(34, 211, 238, 0.22) !important; color: #FFFFFF !important; font-weight: 800;
-    border-top: 1.5px solid #22D3EE; border-bottom: 1.5px solid #22D3EE;
-}
-</style>
-</head>
-<body>
-<div class="studio" id="studioRoot">
-  <div class="toolbar">
-    <div class="title-grp">
-      <h3>⚡ 128-Bit Filtreli LFSR — <span id="headBadge" style="color:#67E8F9;">K₁ · Byte 1/16</span></h3>
-      <p>İlkel Polinom: x¹²⁸ + x²⁹ + x²⁷ + x² + 1 &nbsp;|&nbsp; Doğrusal Olmayan Filtre: <b>k = SBox(b_çıktı) ⊕ SBox(b_son)</b></p>
-    </div>
-    <div class="btn-grp">
-      <button class="btn" id="btnPrev">◀ Önceki</button>
-      <button class="btn btn-play" id="btnPlay">▶ Otomatik Oynat</button>
-      <button class="btn" id="btnNext">Sonraki ▶</button>
-      <button class="btn" id="btnSpeed">Hız: 1×</button>
-    </div>
-  </div>
-
-  <div class="ktabs" id="ktabs"></div>
-
-  <div class="visual-grid">
-    <div class="box">
-      <div class="box-lbl">128-Bit LFSR Yazmacı (16 Byte: B₁..B₁₆) & Doğrusal Olmayan S-Box Filtresi</div>
-      <div class="reg16" id="reg16"></div>
-      <div class="filter-flow" id="filterFlow"></div>
-    </div>
-    <div class="box kmat-wrap">
-      <div class="box-lbl" id="kmatLbl">Tur 1 Anahtarı K₁ (4×4 Byte)</div>
-      <div class="kmat-grid" id="kmatGrid"></div>
-      <div style="font-size:0.74rem;color:#94A3B8;margin-top:7px;">Hücreye tıklayarak o byte'ın hesabını seçebilirsin</div>
-    </div>
-  </div>
-
-  <div class="tbl-wrap">
-    <table>
-      <colgroup>
-        <col style="width:9%;" />
-        <col style="width:19%;" />
-        <col style="width:14%;" />
-        <col style="width:14%;" />
-        <col style="width:14%;" />
-        <col style="width:14%;" />
-        <col style="width:16%;" />
-      </colgroup>
-      <thead>
-        <tr>
-          <th>Hücre</th>
-          <th>8 Çıktı Biti</th>
-          <th style="color:#6EE7B7;">b_çıktı</th>
-          <th style="color:#6EE7B7;">SBox(b_ç)</th>
-          <th style="color:#C7D2FE;">b_son (B₁₆)</th>
-          <th style="color:#C7D2FE;">SBox(b_s)</th>
-          <th style="color:#67E8F9;">Anahtar k</th>
-        </tr>
-      </thead>
-      <tbody id="tblBody"></tbody>
-    </table>
-  </div>
-</div>
-
-<script>
-const PAYLOAD = __DATA_JSON__;
-const KEYS = PAYLOAD.keys;
-let kIdx = 0;
-let bIdx = 0;
-let timer = null;
-let fast = false;
-
-function syncHeight() {
-  try {
-    const frame = window.frameElement;
-    if (!frame) return;
-    const root = document.getElementById("studioRoot");
-    const h = Math.ceil(root ? root.getBoundingClientRect().height : document.body.scrollHeight) + 18;
-    frame.style.height = h + "px";
-    frame.style.minHeight = h + "px";
-    frame.setAttribute("height", String(h));
-    let p = frame.parentElement;
-    for (let i = 0; i < 4 && p; i++) {
-      p.style.height = "auto";
-      p.style.overflow = "visible";
-      if (p.dataset && p.dataset.testid === "stElementContainer") {
-        p.style.minHeight = h + "px";
-        break;
-      }
-      p = p.parentElement;
-    }
-  } catch (e) {}
-}
-
-function hx(n) { return n.toString(16).toUpperCase().padStart(2, "0"); }
-
-function selectKey(idx) { stopPlay(); kIdx = idx; bIdx = 0; render(); }
-function selectByte(idx) { stopPlay(); bIdx = idx; render(); }
-
-function render() {
-  const kObj = KEYS[kIdx];
-  const rec = kObj.bytes[bIdx];
-  const kName = kObj.is_final ? `K${kObj.round} (Son)` : `K${kObj.round}`;
-  const rPos = Math.floor(bIdx / 4), cPos = bIdx % 4;
-
-  document.getElementById("headBadge").textContent = `${kName} · Hücre (${rPos},${cPos}) — Byte ${bIdx + 1}/16`;
-
-  let tHtml = "";
-  KEYS.forEach((ko, idx) => {
-    const lbl = ko.is_final ? `K${ko.round} (Son)` : `K${ko.round}`;
-    tHtml += `<button class="ktab ${idx === kIdx ? 'active' : ''}" onclick="selectKey(${idx})">${lbl}</button>`;
-  });
-  document.getElementById("ktabs").innerHTML = tHtml;
-
-  const stHex = rec.sonraki_durum;
-  let rHtml = "";
-  for (let i = 0; i < 16; i++) {
-    const byteHex = stHex.slice(i * 2, i * 2 + 2);
-    let cls = "rcell";
-    if (i === 0 || i === 3) cls += " tap";
-    else if (i === 15) cls += " sag";
-    rHtml += `<div class="${cls}"><span class="r-idx">B${i + 1}</span><span class="r-val">${byteHex}</span></div>`;
-  }
-  document.getElementById("reg16").innerHTML = rHtml;
-
-  document.getElementById("filterFlow").innerHTML = `
-    <span class="fpill fp-green">SBox(${hx(rec.ham_byte)}) = ${hx(rec.sbox_ham)}</span>
-    <span style="font-size:1.15rem;color:#67E8F9;font-weight:800;">⊕</span>
-    <span class="fpill fp-ind">SBox(B₁₆:${hx(rec.sag_byte)}) = ${hx(rec.sbox_sag)}</span>
-    <span style="font-size:1.15rem;color:#67E8F9;font-weight:800;">=</span>
-    <span class="fpill fp-cyan">${kName}[${rPos},${cPos}] = 0x${hx(rec.anahtar_byte)} (${rec.anahtar_byte})</span>
-  `;
-
-  document.getElementById("kmatLbl").textContent = `${kName} Anahtar Matrisi (4×4 Byte · Hex)`;
-  let mHtml = "";
-  for (let i = 0; i < 16; i++) {
-    const val = kObj.bytes[i].anahtar_byte;
-    let cls = "km-cell";
-    if (i === bIdx) cls += " cur-cell";
-    else if (i < bIdx) cls += " filled";
-    mHtml += `<div class="${cls}" onclick="selectByte(${i})">${hx(val)}</div>`;
-  }
-  document.getElementById("kmatGrid").innerHTML = mHtml;
-
-  const tbody = document.getElementById("tblBody");
-  tbody.innerHTML = "";
-  kObj.bytes.forEach((b, i) => {
-    const tr = document.createElement("tr");
-    if (i === bIdx) tr.className = "active-row";
-    tr.onclick = () => selectByte(i);
-    tr.innerHTML = `
-      <td style="color:#93C5FD;font-weight:800;">(${Math.floor(i / 4)},${i % 4})</td>
-      <td>${b.ham_bitler}</td>
-      <td style="color:#6EE7B7;">0x${hx(b.ham_byte)}</td>
-      <td style="color:#6EE7B7;font-weight:800;">0x${hx(b.sbox_ham)}</td>
-      <td style="color:#C7D2FE;">0x${hx(b.sag_byte)}</td>
-      <td style="color:#C7D2FE;font-weight:800;">0x${hx(b.sbox_sag)}</td>
-      <td style="color:#67E8F9;font-weight:800;">0x${hx(b.anahtar_byte)} (${b.anahtar_byte})</td>
-    `;
-    tbody.appendChild(tr);
-  });
-
-  requestAnimationFrame(syncHeight);
-}
-
-function stepForward() { bIdx++; if (bIdx >= 16) { bIdx = 0; kIdx = (kIdx + 1) % KEYS.length; } render(); }
-function stepBackward() { bIdx--; if (bIdx < 0) { kIdx = (kIdx - 1 + KEYS.length) % KEYS.length; bIdx = 15; } render(); }
-function stopPlay() {
-  if (timer) { clearInterval(timer); timer = null; }
-  const btn = document.getElementById("btnPlay");
-  btn.textContent = "▶ Otomatik Oynat";
-  btn.classList.remove("playing");
-}
-function startPlay() {
-  stopPlay();
-  const btn = document.getElementById("btnPlay");
-  btn.textContent = "⏸ Duraklat";
-  btn.classList.add("playing");
-  timer = setInterval(stepForward, fast ? 380 : 820);
-}
-
-document.getElementById("btnPlay").onclick = () => { if (timer) stopPlay(); else startPlay(); };
-document.getElementById("btnNext").onclick = () => { stopPlay(); stepForward(); };
-document.getElementById("btnPrev").onclick = () => { stopPlay(); stepBackward(); };
-document.getElementById("btnSpeed").onclick = () => {
-  fast = !fast;
-  document.getElementById("btnSpeed").textContent = fast ? "Hız: 2×" : "Hız: 1×";
-  if (timer) startPlay();
-};
-
-if (typeof ResizeObserver !== "undefined") {
-  new ResizeObserver(syncHeight).observe(document.getElementById("studioRoot"));
-}
-if (document.fonts && document.fonts.ready) {
-  document.fonts.ready.then(syncHeight);
-}
-window.addEventListener("load", syncHeight);
-window.addEventListener("resize", syncHeight);
-
-render();
-setTimeout(syncHeight, 120);
-</script>
-</body>
-</html>"""
-
-    components.html(template.replace("__DATA_JSON__", payload_json), height=960, scrolling=False)
-
-
-def render_unified_journey_board(
-    yon: str,
-    b_iz: Dict[str, Any],
-    sifreleyici: KMH128,
-    bicim: str,
-    cozulen_metin: str = "",
-    dogrulandi: bool = False,
-) -> None:
-    """
-    10-12 turluk 128-bit (4x4) şifreleme / şifre çözme panosu.
-    Masaüstü ve telefonda üst üste binme olmadan otomatik yükseklikle çalışır;
-    şifre çözme doğrulama kutusu yalnızca en son adımda (CBC Tersi) görünür.
-    """
-    blok_no = int(b_iz["blok_no"])
-    tur_sayisi = sifreleyici.tur_sayisi
-    onc_cbc_ad = "IV (16-Byte)" if blok_no == 1 else f"Önceki C{blok_no - 1}"
-
-    stages: List[Dict[str, Any]] = []
-
-    if yon == "enc":
-        s_iz = b_iz["sifreleme_izi"]
-
-        stages.append({
-            "tab": "CBC",
-            "type": "single",
-            "color": "#38BDF8",
-            "title": f"CBC Zincirleme — P{blok_no} ⊕ {onc_cbc_ad}",
-            "desc": "Açık blok turlara girmeden önce başlangıç vektörü IV (veya bir önceki şifreli blok) ile bit bazında XOR'lanır.",
-            "op_label": f"⊕ {onc_cbc_ad}",
-            "op_sub": "CBC XOR",
-            "in_mat": b_iz["acik_matris"],
-            "in_title": f"Açık Blok P{blok_no}",
-            "in_src": "Metinden Geldi",
-            "key_mat": b_iz["cbc_onceki"],
-            "key_title": onc_cbc_ad,
-            "key_src": "CBC Zincirleme",
-            "out_mat": s_iz["giris"],
-            "out_title": "Tur 1 Girişi",
-            "out_dst": "Tur 1'e Aktarılır ➜",
-        })
-
-        for tv in s_iz["turlar"]:
-            tn = int(tv["tur"])
-            giris_src = "CBC'den Geldi" if tn == 1 else f"Tur {tn - 1}'den Geldi"
-            next_dst = "Son Beyazlatma'ya ➜" if tn == tur_sayisi else f"Tur {tn + 1}'e Aktarılır ➜"
-            sbox_m = tv["sbox_sonrasi"]
-            gf_terms = [
-                {"a": sifreleyici.A[0][k], "s": sbox_m[k][0], "prod": gf_mul(sifreleyici.A[0][k], sbox_m[k][0])}
-                for k in range(4)
-            ]
-            stages.append({
-                "tab": f"Tur {tn}",
-                "type": "round_enc",
-                "round": tn,
-                "color": "#22D3EE",
-                "giris_src": giris_src,
-                "next_dst": next_dst,
-                "in_mat": tv["giris"],
-                "K_mat": tv["K"],
-                "xor_mat": tv["xor_sonrasi"],
-                "sbox_mat": sbox_m,
-                "A_mat": sifreleyici.A,
-                "hill_ham": tv["hill_ham"],
-                "hill_mat": tv["hill_sonrasi"],
-                "gf_terms": gf_terms,
-            })
-
-        stages.append({
-            "tab": f"Son K{tur_sayisi + 1}",
-            "type": "single",
-            "color": "#22D3EE",
-            "title": f"Son Beyazlatma — Tur {tur_sayisi} Çıktısı ⊕ K{tur_sayisi + 1}",
-            "desc": "Son turun ardından son LFSR anahtarı K_{R+1} ile XOR uygulanarak nihai 128-bit şifreli blok C elde edilir.",
-            "op_label": f"⊕ K{tur_sayisi + 1}",
-            "op_sub": "Son Beyazlatma",
-            "in_mat": s_iz["turlar"][-1]["hill_sonrasi"],
-            "in_title": f"Tur {tur_sayisi} Çıktısı",
-            "in_src": f"Tur {tur_sayisi}'den Geldi",
-            "key_mat": s_iz["son_anahtar"],
-            "key_title": f"Anahtar K{tur_sayisi + 1}",
-            "key_src": "128-Bit LFSR'den",
-            "out_mat": s_iz["cikti"],
-            "out_title": f"Şifreli Blok C{blok_no}",
-            "out_dst": f"TAMAMLANDI ✓ Hex: {b_iz['sifreli_blok'].hex().upper()}",
-        })
-
-    else:
-        c_iz = b_iz["cozme_izi"]
-
-        stages.append({
-            "tab": f"Son K{tur_sayisi + 1}",
-            "type": "single",
-            "color": "#22D3EE",
-            "title": f"Başlangıç: Son Beyazlatmanın Geri Alınması — C{blok_no} ⊕ K{tur_sayisi + 1}",
-            "desc": "Şifre çözme sondan başa işler; ilk olarak şifrelemenin sonundaki K_{R+1} XOR işlemi geri alınır.",
-            "op_label": f"⊕ K{tur_sayisi + 1}",
-            "op_sub": "Son XOR Tersi",
-            "in_mat": c_iz["giris"],
-            "in_title": f"Şifreli Blok C{blok_no}",
-            "in_src": "Şifrelemeden Geldi",
-            "key_mat": c_iz["son_anahtar"],
-            "key_title": f"Anahtar K{tur_sayisi + 1}",
-            "key_src": "128-Bit LFSR'den",
-            "out_mat": c_iz["son_xor_tersi"],
-            "out_title": f"Ters Tur {tur_sayisi} Girişi",
-            "out_dst": f"Ters Tur {tur_sayisi}'e Aktarılır ➜",
-        })
-
-        for idx_t, tv in enumerate(c_iz["turlar"]):
-            tn = int(tv["tur"])
-            giris_src = f"K{tur_sayisi + 1} XOR'dan" if idx_t == 0 else f"Ters Tur {tn + 1}'den"
-            next_dst = "CBC Tersi'ne Aktarılır ➜" if tn == 1 else f"Ters Tur {tn - 1}'e Aktarılır ➜"
-            tr_m = tv["transpoz_sonrasi"]
-            gf_terms = [
-                {"a": sifreleyici.A_ters[0][k], "s": tr_m[k][0], "prod": gf_mul(sifreleyici.A_ters[0][k], tr_m[k][0])}
-                for k in range(4)
-            ]
-            stages.append({
-                "tab": f"Ters {tn}",
-                "type": "round_dec",
-                "round": tn,
-                "color": "#34D399",
-                "giris_src": giris_src,
-                "next_dst": next_dst,
-                "in_mat": tv["giris"],
-                "trans_mat": tr_m,
-                "Ai_mat": sifreleyici.A_ters,
-                "hill_ters_mat": tv["hill_ters_sonrasi"],
-                "sbox_ters_mat": tv["sbox_ters_sonrasi"],
-                "K_mat": tv["K"],
-                "xor_ters_mat": tv["xor_ters_sonrasi"],
-                "gf_terms": gf_terms,
-            })
-
-        stages.append({
-            "tab": "CBC Tersi",
-            "type": "single",
-            "color": "#34D399",
-            "title": f"Bitiş: CBC Geri Alma — Blok Çıktısı ⊕ {onc_cbc_ad}",
-            "desc": "Şifrelemenin en başındaki CBC XOR'u aynı IV (veya önceki şifreli blok) ile kaldırılır ve orijinal açık blok geri elde edilir.",
-            "op_label": f"⊕ {onc_cbc_ad}",
-            "op_sub": "CBC Tersi",
-            "in_mat": c_iz["cikti"],
-            "in_title": "Ters Tur 1 Çıktısı",
-            "in_src": "Ters Tur 1'den Geldi",
-            "key_mat": b_iz["cbc_onceki"],
-            "key_title": onc_cbc_ad,
-            "key_src": "CBC Zincirleme",
-            "out_mat": b_iz["geri_matris"],
-            "out_title": f"Çözülen Blok P{blok_no}'",
-            "out_dst": "ORİJİNAL BLOK BİREBİR KURTARILDI ✓",
-        })
-
-    payload_json = json.dumps(
-        {
-            "yon": yon,
-            "blok_no": blok_no,
-            "bicim": bicim,
-            "stages": stages,
-            "verified_ok": dogrulandi,
-            "plain_text": html.escape(cozulen_metin),
-        },
-        ensure_ascii=False,
-    )
-
-    board_template = r"""<!DOCTYPE html>
-<html lang="tr">
-<head>
-<meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<style>
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@600;700;800&display=swap');
-* { box-sizing: border-box; margin: 0; padding: 0; }
-html, body {
-    width: 100%;
-    background: transparent;
-    color: #F8FAFC;
-    font-family: 'Plus Jakarta Sans', sans-serif;
-    overflow: hidden;
-    padding: 2px;
-}
-.board {
-    width: 100%;
-    background: linear-gradient(160deg, #0D172B 0%, #08101F 100%);
-    border: 1px solid rgba(56, 189, 248, 0.34);
-    border-radius: 18px;
-    padding: 15px 16px;
-    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.38);
-}
-.topbar {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-    gap: 10px; padding-bottom: 10px; margin-bottom: 10px;
-    border-bottom: 1px solid rgba(148, 163, 184, 0.2);
-}
-.topbar h3 { font-size: 1.05rem; font-weight: 800; color: #FFFFFF; }
-.topbar p { font-size: 0.82rem; color: #CBD5E1; margin-top: 2px; }
-.ctrl-grp { display: flex; flex-wrap: wrap; gap: 6px; }
-.btn {
-    border: 1px solid rgba(148, 163, 184, 0.35);
-    background: linear-gradient(145deg, #172542, #101A30);
-    color: #F8FAFC; font-family: 'Plus Jakarta Sans', sans-serif;
-    font-size: 0.82rem; font-weight: 700; padding: 7px 12px;
-    border-radius: 10px; cursor: pointer; transition: all 0.18s ease;
-}
-.btn:hover { transform: translateY(-2px); border-color: #38BDF8; }
-.btn-play {
-    background: linear-gradient(135deg, #0891B2, #2563EB, #4F46E5);
-    border-color: rgba(103, 232, 249, 0.65); min-width: 138px;
-}
-.btn-play.playing { background: linear-gradient(135deg, #D97706, #EA580C); border-color: #FDE68A; }
-
-.stage-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 11px; }
-.stab {
-    border: 1px solid rgba(148, 163, 184, 0.32);
-    background: #111C33; color: #CBD5E1;
-    font-family: 'JetBrains Mono', monospace; font-size: 0.76rem; font-weight: 800;
-    padding: 5px 10px; border-radius: 9px; cursor: pointer; transition: all 0.18s ease;
-}
-.stab:hover { border-color: #38BDF8; color: #FFFFFF; }
-.stab.active {
-    background: linear-gradient(135deg, #0891B2, #4F46E5);
-    border-color: #67E8F9; color: #FFFFFF;
-}
-
-.legend {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
-    background: rgba(6, 11, 22, 0.72); border: 1px solid rgba(148, 163, 184, 0.18);
-    border-radius: 11px; padding: 7px 12px; margin-bottom: 12px;
-    font-size: 0.79rem; font-weight: 600; color: #E2E8F0;
-}
-.leg-item { display: inline-flex; align-items: center; gap: 5px; }
-.leg-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
-
-.chain-card {
-    background: rgba(7, 13, 26, 0.85);
-    border: 1px solid rgba(148, 163, 184, 0.24);
-    border-left: 5px solid var(--sc, #22D3EE);
-    border-radius: 14px; padding: 12px 12px; margin-bottom: 13px;
-}
-.chain-grid {
-    display: grid;
-    grid-template-columns:
-        minmax(0, 1.2fr) 12px minmax(0, 0.78fr) 12px
-        minmax(0, 1.2fr) 12px minmax(0, 0.78fr) 12px
-        minmax(0, 1.2fr) 12px minmax(0, 0.78fr) 12px
-        minmax(0, 1.2fr);
-    align-items: center; gap: 3px; width: 100%;
-}
-.single-chain { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; }
-@media (max-width: 900px) {
-    .chain-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-    .chain-grid .mnode { min-width: 126px; flex: 1 1 126px; max-width: 170px; }
-    .chain-grid .op-btn { width: auto; min-width: 96px; padding: 8px 10px; }
-}
-
-.mnode {
-    min-width: 0;
-    background: linear-gradient(160deg, #13203A 0%, #0C1527 100%);
-    border: 1.5px solid rgba(148, 163, 184, 0.3); border-top: 3px solid var(--nc, #38BDF8);
-    border-radius: 10px; padding: 6px 5px; text-align: center; transition: all 0.2s ease;
-}
-.single-chain .mnode { min-width: 146px; padding: 8px 8px; }
-.mnode.lit { border-color: #FFFFFF; box-shadow: 0 0 14px rgba(56, 189, 248, 0.45); transform: translateY(-2px); }
-.mn-lbl { font-size: 0.72rem; font-weight: 800; color: #FFFFFF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mn-src { font-size: 0.63rem; font-weight: 700; color: #94A3B8; margin-bottom: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.m4-mini {
-    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px;
-    padding: 3px; background: #060C18; border-radius: 6px;
-    font-family: 'JetBrains Mono', monospace; font-size: 0.66rem; font-weight: 800; color: #E2E8F0;
-}
-.m4-mini span { background: #17233B; border-radius: 3px; padding: 2px 0; }
-.m4-mini span.hi00 { background: rgba(34, 211, 238, 0.28); color: #A5F3FC; }
-
-.arr { color: #38BDF8; font-size: 0.85rem; font-weight: 800; text-align: center; }
-
-.op-btn {
-    min-width: 0; width: 100%;
-    background: rgba(15, 23, 42, 0.96); border: 1.8px solid var(--oc, #A78BFA);
-    border-radius: 10px; padding: 8px 4px; text-align: center;
-    cursor: pointer; transition: all 0.2s ease; color: #FFFFFF; font-family: 'Plus Jakarta Sans', sans-serif;
-}
-.single-chain .op-btn { width: auto; min-width: 138px; padding: 10px 14px; }
-.op-btn:hover { transform: translateY(-2px); background: #1E293B; }
-.op-btn.active { background: var(--oc, #A78BFA); color: #05101F; transform: scale(1.03); box-shadow: 0 0 16px rgba(255, 255, 255, 0.35); }
-.op-t { font-size: 0.75rem; font-weight: 800; display: block; }
-.op-s { font-size: 0.64rem; font-weight: 700; opacity: 0.9; display: block; margin-top: 2px; }
-
-.detail-panel {
-    background: linear-gradient(155deg, #101C34 0%, #091224 100%);
-    border: 1.8px solid var(--dc, #22D3EE); border-radius: 15px; padding: 14px 16px;
-}
-.det-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
-.det-badge {
-    display: inline-block; background: var(--dc, #22D3EE); color: #05101F;
-    font-family: 'JetBrains Mono', monospace; font-size: 0.76rem; font-weight: 800;
-    padding: 3px 9px; border-radius: 7px; margin-right: 8px;
-}
-.det-title { font-size: 1.02rem; font-weight: 800; color: #FFFFFF; }
-.det-desc { font-size: 0.85rem; color: #CBD5E1; margin-bottom: 12px; line-height: 1.5; }
-
-.det-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
-.det-box { background: rgba(6, 11, 22, 0.78); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 12px; padding: 11px 12px; min-width: 0; }
-.det-lbl { font-size: 0.72rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #93C5FD; margin-bottom: 9px; }
-
-.pair { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
-.dcard {
-    background: #121E36; border: 1px solid rgba(148, 163, 184, 0.28); border-top: 3px solid var(--mc, #38BDF8);
-    border-radius: 10px; padding: 7px 8px; text-align: center;
-}
-.dc-src { font-size: 0.64rem; font-weight: 800; color: var(--mc, #38BDF8); }
-.dc-name { font-size: 0.76rem; font-weight: 800; color: #FFFFFF; margin-bottom: 5px; }
-.m4-det {
-    display: grid; grid-template-columns: repeat(4, 30px); gap: 3px;
-    padding: 4px 6px; border-left: 2.5px solid var(--mc, #38BDF8); border-right: 2.5px solid var(--mc, #38BDF8);
-    border-radius: 6px; background: #060C18; font-family: 'JetBrains Mono', monospace; font-size: 0.75rem; font-weight: 800;
-}
-.m4-det span { background: #1E293B; color: #FFFFFF; padding: 3px 0; border-radius: 4px; }
-.m4-det span.hi { background: #22D3EE; color: #05101F; }
-.sym { font-size: 1.3rem; font-weight: 800; color: #67E8F9; font-family: 'JetBrains Mono', monospace; }
-
-.math-line {
-    background: rgba(15, 23, 42, 0.92); border-left: 3.5px solid var(--dc, #22D3EE);
-    border-radius: 0 9px 9px 0; padding: 8px 10px; margin-bottom: 7px;
-    font-family: 'JetBrains Mono', monospace; font-size: 0.79rem; line-height: 1.55; color: #F1F5F9;
-    word-break: break-word;
-}
-.hi-in { color: #7DD3FC; font-weight: 800; }
-.hi-key { color: #FDE68A; font-weight: 800; }
-.hi-out { color: #6EE7B7; font-weight: 800; }
-.dst-note { margin-top: 9px; font-size: 0.79rem; font-weight: 700; color: #A7F3D0; text-align: center; word-break: break-all; }
-
-/* Yalnızca şifre çözme tamamlandığında görünen doğrulama şeridi */
-.final-ok-banner {
-    margin-top: 13px;
-    background: linear-gradient(95deg, rgba(16, 185, 129, 0.22), rgba(6, 78, 59, 0.45));
-    border: 1.5px solid #34D399;
-    border-radius: 12px;
-    padding: 12px 16px;
-    color: #ECFDF5;
-    font-size: 0.92rem;
-    font-weight: 600;
-    line-height: 1.55;
-    box-shadow: 0 6px 20px rgba(16, 185, 129, 0.18);
-}
-.final-ok-banner b { color: #FFFFFF; font-weight: 800; }
-</style>
-</head>
-<body>
-<div class="board" id="boardRoot">
-  <div class="topbar">
-    <div>
-      <h3 id="boardTitle"></h3>
-      <p>Üstten tur seç, işlem kutusuna tıkla veya <b>▶ Sırayla Anlat</b> ile 128-bit (4×4) bloğun tüm yolculuğunu canlı izle.</p>
-    </div>
-    <div class="ctrl-grp">
-      <button class="btn" id="bPrev">◀ Önceki</button>
-      <button class="btn btn-play" id="bPlay">▶ Sırayla Anlat</button>
-      <button class="btn" id="bNext">Sonraki ▶</button>
-    </div>
-  </div>
-
-  <div class="stage-tabs" id="stageTabs"></div>
-
-  <div class="legend">
-    <span style="color:#94A3B8;font-weight:800;">RENK REHBERİ:</span>
-    <span class="leg-item"><span class="leg-dot" style="background:#38BDF8;"></span>Veri (4×4 Blok)</span>
-    <span class="leg-item"><span class="leg-dot" style="background:#A78BFA;"></span>128-Bit Filtreli LFSR (Kᵣ)</span>
-    <span class="leg-item"><span class="leg-dot" style="background:#34D399;"></span>AES S-Kutusu</span>
-    <span class="leg-item"><span class="leg-dot" style="background:#FB7185;"></span>GF(2⁸) 4×4 Hill + Transpoz</span>
-  </div>
-
-  <div class="chain-card" id="chainCard"></div>
-  <div class="detail-panel" id="detailPanel"></div>
-  <div id="finalBannerSlot"></div>
-</div>
-
-<script>
-const DATA = __PAYLOAD_JSON__;
-const STAGES = DATA.stages;
-let sIdx = 0;
-let subIdx = 0;
-let playTimer = null;
-
-function syncHeight() {
-  try {
-    const frame = window.frameElement;
-    if (!frame) return;
-    const root = document.getElementById("boardRoot");
-    const h = Math.ceil(root ? root.getBoundingClientRect().height : document.body.scrollHeight) + 18;
-    frame.style.height = h + "px";
-    frame.style.minHeight = h + "px";
-    frame.setAttribute("height", String(h));
-    let p = frame.parentElement;
-    for (let i = 0; i < 4 && p; i++) {
-      p.style.height = "auto";
-      p.style.overflow = "visible";
-      if (p.dataset && p.dataset.testid === "stElementContainer") {
-        p.style.minHeight = h + "px";
-        break;
-      }
-      p = p.parentElement;
-    }
-  } catch (e) {}
-}
-
-function hx(n) { return n.toString(16).toUpperCase().padStart(2, "0"); }
-function fmt(n) { return DATA.bicim === "hex" ? hx(n) : String(n); }
-function bin8(n) { return n.toString(2).padStart(8, "0"); }
-
-function miniMatHtml(M, hi00) {
-  let s = "";
-  for (let r = 0; r < 4; r++) {
-    for (let c = 0; c < 4; c++) {
-      const cls = (hi00 && r === 0 && c === 0) ? ' class="hi00"' : '';
-      s += `<span${cls}>${hx(M[r][c])}</span>`;
-    }
-  }
-  return `<div class="m4-mini">${s}</div>`;
-}
-
-function detMatCard(title, src, M, color, hiCoords) {
-  const hiSet = new Set((hiCoords || []).map(p => `${p[0]},${p[1]}`));
-  let cells = "";
-  for (let r = 0; r < 4; r++) {
-    for (let c = 0; c < 4; c++) {
-      const cls = hiSet.has(`${r},${c}`) ? ' class="hi"' : '';
-      cells += `<span${cls}>${fmt(M[r][c])}</span>`;
-    }
-  }
-  return `
-    <div class="dcard" style="--mc:${color};">
-      <div class="dc-src">${src}</div>
-      <div class="dc-name">${title}</div>
-      <div class="m4-det">${cells}</div>
-    </div>
-  `;
-}
-
-function nodeBox(lbl, src, M, color, lit) {
-  return `
-    <div class="mnode ${lit ? 'lit' : ''}" style="--nc:${color};">
-      <div class="mn-lbl" title="${lbl}">${lbl}</div>
-      <div class="mn-src" title="${src}">${src}</div>
-      ${miniMatHtml(M, lit)}
-    </div>
-  `;
-}
-
-function selectStage(idx) { stopPlay(); sIdx = idx; subIdx = 0; renderAll(); }
-function selectSub(idx) { stopPlay(); subIdx = idx; renderAll(); }
-
-function renderAll() {
-  const st = STAGES[sIdx];
-  const baslik = DATA.yon === "enc"
-    ? `🔒 Blok ${DATA.blok_no} (128-Bit) — Şifreleme Yolculuğu`
-    : `🔓 Blok ${DATA.blok_no} (128-Bit) — Şifre Çözme Yolculuğu`;
-  document.getElementById("boardTitle").textContent = baslik;
-
-  let tabs = "";
-  STAGES.forEach((x, idx) => {
-    tabs += `<button class="stab ${idx === sIdx ? 'active' : ''}" onclick="selectStage(${idx})">${x.tab}</button>`;
-  });
-  document.getElementById("stageTabs").innerHTML = tabs;
-
-  const chainCard = document.getElementById("chainCard");
-  chainCard.style.setProperty("--sc", st.color);
-  const det = document.getElementById("detailPanel");
-
-  if (st.type === "single") {
-    chainCard.innerHTML = `
-      <div class="single-chain">
-        ${nodeBox(st.in_title, st.in_src, st.in_mat, "#38BDF8", true)}
-        <span class="arr">➜</span>
-        <button class="op-btn active" style="--oc:${st.color};">
-          <span class="op-t">${st.op_label}</span>
-          <span class="op-s">${st.op_sub}</span>
-        </button>
-        <span class="arr">➜</span>
-        ${nodeBox(st.out_title, "Sonuç", st.out_mat, st.color, true)}
-      </div>
-    `;
-
-    const a = st.in_mat[0][0], b = st.key_mat[0][0], res = st.out_mat[0][0];
-    det.style.setProperty("--dc", st.color);
-    det.innerHTML = `
-      <div class="det-head">
-        <div><span class="det-badge">${st.tab}</span><span class="det-title">${st.title}</span></div>
-      </div>
-      <div class="det-desc">${st.desc}</div>
-      <div class="det-grid">
-        <div class="det-box">
-          <div class="det-lbl">1. Ne Girdi? (Kaynaklar)</div>
-          <div class="pair">
-            ${detMatCard(st.in_title, st.in_src, st.in_mat, "#38BDF8", [[0,0]])}
-            <span class="sym">⊕</span>
-            ${detMatCard(st.key_title, st.key_src, st.key_mat, st.color, [[0,0]])}
-          </div>
-        </div>
-        <div class="det-box">
-          <div class="det-lbl">2. Örnek Hücre (0,0) Açık Hesabı</div>
-          <div class="math-line">
-            <b>(0,0) XOR:</b> <span class="hi-in">0x${hx(a)} (${a})</span> ⊕ <span class="hi-key">0x${hx(b)} (${b})</span> = <span class="hi-out">0x${hx(res)} (${res})</span><br/>
-            <span style="color:#94A3B8;font-size:0.75rem;">İkilik: ${bin8(a)} ⊕ ${bin8(b)} = <b>${bin8(res)}</b></span>
-          </div>
-          <div class="math-line" style="font-size:0.76rem;color:#CBD5E1;">
-            Aynı XOR işlemi 4×4 matrisin diğer 15 hücresi için paralel uygulanır.
-          </div>
-        </div>
-        <div class="det-box">
-          <div class="det-lbl">3. Ne Çıktı?</div>
-          <div class="pair">${detMatCard(st.out_title, "Adım Sonucu", st.out_mat, "#34D399", [[0,0]])}</div>
-          <div class="dst-note">${st.out_dst}</div>
-        </div>
-      </div>
-    `;
-  } else if (st.type === "round_enc") {
-    const ops = [
-      { t: `1. ⊕ K${st.round}`, s: "LFSR", c: "#A78BFA" },
-      { t: "2. S-Box", s: "AES", c: "#34D399" },
-      { t: "3. (A·S)ᵀ", s: "GF(2⁸)", c: "#FB7185" },
-    ];
-    chainCard.innerHTML = `
-      <div class="chain-grid">
-        ${nodeBox(`Tur ${st.round} Giriş`, st.giris_src, st.in_mat, "#38BDF8", subIdx === 0)}
-        <span class="arr">➜</span>
-        <button class="op-btn ${subIdx === 0 ? 'active' : ''}" style="--oc:${ops[0].c};" onclick="selectSub(0)">
-          <span class="op-t">${ops[0].t}</span><span class="op-s">${ops[0].s}</span>
-        </button>
-        <span class="arr">➜</span>
-        ${nodeBox("XOR Sonrası", "Adım 1", st.xor_mat, "#A78BFA", subIdx === 0 || subIdx === 1)}
-        <span class="arr">➜</span>
-        <button class="op-btn ${subIdx === 1 ? 'active' : ''}" style="--oc:${ops[1].c};" onclick="selectSub(1)">
-          <span class="op-t">${ops[1].t}</span><span class="op-s">${ops[1].s}</span>
-        </button>
-        <span class="arr">➜</span>
-        ${nodeBox("S-Box Sonrası", "Adım 2", st.sbox_mat, "#34D399", subIdx === 1 || subIdx === 2)}
-        <span class="arr">➜</span>
-        <button class="op-btn ${subIdx === 2 ? 'active' : ''}" style="--oc:${ops[2].c};" onclick="selectSub(2)">
-          <span class="op-t">${ops[2].t}</span><span class="op-s">${ops[2].s}</span>
-        </button>
-        <span class="arr">➜</span>
-        ${nodeBox(`Tur ${st.round} Çıktı`, st.next_dst, st.hill_mat, "#FB7185", subIdx === 2)}
-      </div>
-    `;
-
-    const c = ops[subIdx].c;
-    det.style.setProperty("--dc", c);
-
-    if (subIdx === 0) {
-      const a = st.in_mat[0][0], k = st.K_mat[0][0], res = st.xor_mat[0][0];
-      det.innerHTML = `
-        <div class="det-head">
-          <div><span class="det-badge">TUR ${st.round} · ADIM 1/3</span><span class="det-title">128-Bit Filtreli LFSR Anahtarı K${st.round} ile XOR</span></div>
-        </div>
-        <div class="det-desc">Durum matrisinin her hücresi, 128-bit doğrusal olmayan filtreli LFSR'den üretilen K${st.round} matrisi ile XOR'lanır.</div>
-        <div class="det-grid">
-          <div class="det-box"><div class="det-lbl">1. Ne Girdi?</div><div class="pair">
-            ${detMatCard(`Tur ${st.round} Giriş`, st.giris_src, st.in_mat, "#38BDF8", [[0,0]])}
-            <span class="sym">⊕</span>
-            ${detMatCard(`Anahtar K${st.round}`, "LFSR'den", st.K_mat, "#A78BFA", [[0,0]])}
-          </div></div>
-          <div class="det-box"><div class="det-lbl">2. Hücre (0,0) Açık Hesabı</div>
-            <div class="math-line"><b>(0,0):</b> <span class="hi-in">0x${hx(a)} (${a})</span> ⊕ <span class="hi-key">0x${hx(k)} (${k})</span> = <span class="hi-out">0x${hx(res)} (${res})</span><br/>
-            <span style="color:#94A3B8;font-size:0.75rem;">İkilik: ${bin8(a)} ⊕ ${bin8(k)} = <b>${bin8(res)}</b></span></div>
-          </div>
-          <div class="det-box"><div class="det-lbl">3. Ne Çıktı?</div><div class="pair">
-            ${detMatCard("XOR Çıktısı", "Adım 2'ye Gider", st.xor_mat, "#34D399", [[0,0]])}
-          </div></div>
-        </div>
-      `;
-    } else if (subIdx === 1) {
-      const a = st.xor_mat[0][0], res = st.sbox_mat[0][0], h = hx(a);
-      det.innerHTML = `
-        <div class="det-head">
-          <div><span class="det-badge">TUR ${st.round} · ADIM 2/3</span><span class="det-title">AES S-Kutusu (Doğrusal Olmayan Karıştırma)</span></div>
-        </div>
-        <div class="det-desc">Her 16 byte standart AES S-Kutusundan geçirilerek doğrusal ve diferansiyel kriptoanalize karşı karıştırma (confusion) sağlanır.</div>
-        <div class="det-grid">
-          <div class="det-box"><div class="det-lbl">1. Ne Girdi?</div><div class="pair">
-            ${detMatCard("XOR Çıktısı", "Adım 1'den", st.xor_mat, "#A78BFA", [[0,0]])}
-          </div></div>
-          <div class="det-box"><div class="det-lbl">2. Hücre (0,0) Tablo Okuması</div>
-            <div class="math-line">Girdi <span class="hi-in">0x${h} (${a})</span> → AES S-Kutusu Satır <span class="hi-key">${h[0]}</span>, Sütun <span class="hi-key">${h[1]}</span> → <span class="hi-out">0x${hx(res)} (${res})</span></div>
-          </div>
-          <div class="det-box"><div class="det-lbl">3. Ne Çıktı?</div><div class="pair">
-            ${detMatCard("S-Box Çıktısı", "Adım 3'e Gider", st.sbox_mat, "#34D399", [[0,0]])}
-          </div></div>
-        </div>
-      `;
-    } else {
-      const termsTxt = st.gf_terms.map(t => `(${hx(t.a)}⊗${hx(t.s)})`).join(" ⊕ ");
-      const prodsTxt = st.gf_terms.map(t => `0x${hx(t.prod)}`).join(" ⊕ ");
-      const res = st.hill_mat[0][0];
-      det.innerHTML = `
-        <div class="det-head">
-          <div><span class="det-badge">TUR ${st.round} · ADIM 3/3</span><span class="det-title">GF(2⁸) 4×4 Hill Çarpımı + Transpoz: (A · S)ᵀ</span></div>
-        </div>
-        <div class="det-desc">Çarpım Z₂₅₆ yerine GF(2⁸) (mod x⁸+x⁴+x³+x+1) üzerinde yapılır; ardından transpoz alınarak sütunlardaki değişim satırlara yayılır.</div>
-        <div class="det-grid">
-          <div class="det-box"><div class="det-lbl">1. Ne Girdi?</div><div class="pair">
-            ${detMatCard("Hill Matrisi A", "Sol Menü (GF2⁸)", st.A_mat, "#FB7185", [[0,0],[0,1],[0,2],[0,3]])}
-            <span class="sym">⊗</span>
-            ${detMatCard("S-Box Çıktısı S", "Adım 2'den", st.sbox_mat, "#34D399", [[0,0],[1,0],[2,0],[3,0]])}
-          </div></div>
-          <div class="det-box"><div class="det-lbl">2. (0,0) Hücresi GF(2⁸) Hesabı</div>
-            <div class="math-line"><b>A[Satır 0] ⊗ S[Sütun 0]:</b><br/>${termsTxt}<br/>= ${prodsTxt} = <span class="hi-out">0x${hx(res)} (${res})</span></div>
-            <div class="math-line" style="font-size:0.75rem;color:#CBD5E1;">Sonuç matrisinin transpozu alınarak (0,0) sabit kalır, sütunlar satır olur.</div>
-          </div>
-          <div class="det-box"><div class="det-lbl">3. Tur ${st.round} Çıktısı</div><div class="pair">
-            ${detMatCard("(A·S)ᵀ Çıktısı", st.next_dst, st.hill_mat, "#22D3EE", [[0,0]])}
-          </div></div>
-        </div>
-      `;
-    }
-  } else {
-    const ops = [
-      { t: "1. A⁻¹·Sᵀ", s: "Ters Hill", c: "#FB7185" },
-      { t: "2. InvSBox", s: "Ters Tablo", c: "#34D399" },
-      { t: `3. ⊕ K${st.round}`, s: "LFSR", c: "#A78BFA" },
-    ];
-    chainCard.innerHTML = `
-      <div class="chain-grid">
-        ${nodeBox(`Ters Tur ${st.round}`, st.giris_src, st.in_mat, "#22D3EE", subIdx === 0)}
-        <span class="arr">➜</span>
-        <button class="op-btn ${subIdx === 0 ? 'active' : ''}" style="--oc:${ops[0].c};" onclick="selectSub(0)">
-          <span class="op-t">${ops[0].t}</span><span class="op-s">${ops[0].s}</span>
-        </button>
-        <span class="arr">➜</span>
-        ${nodeBox("Ters Hill", "Ters Adım 1", st.hill_ters_mat, "#FB7185", subIdx === 0 || subIdx === 1)}
-        <span class="arr">➜</span>
-        <button class="op-btn ${subIdx === 1 ? 'active' : ''}" style="--oc:${ops[1].c};" onclick="selectSub(1)">
-          <span class="op-t">${ops[1].t}</span><span class="op-s">${ops[1].s}</span>
-        </button>
-        <span class="arr">➜</span>
-        ${nodeBox("Ters S-Box", "Ters Adım 2", st.sbox_ters_mat, "#34D399", subIdx === 1 || subIdx === 2)}
-        <span class="arr">➜</span>
-        <button class="op-btn ${subIdx === 2 ? 'active' : ''}" style="--oc:${ops[2].c};" onclick="selectSub(2)">
-          <span class="op-t">${ops[2].t}</span><span class="op-s">${ops[2].s}</span>
-        </button>
-        <span class="arr">➜</span>
-        ${nodeBox(`Tur ${st.round} Girişi`, st.next_dst, st.xor_ters_mat, "#A78BFA", subIdx === 2)}
-      </div>
-    `;
-
-    const c = ops[subIdx].c;
-    det.style.setProperty("--dc", c);
-
-    if (subIdx === 0) {
-      const termsTxt = st.gf_terms.map(t => `(${hx(t.a)}⊗${hx(t.s)})`).join(" ⊕ ");
-      const prodsTxt = st.gf_terms.map(t => `0x${hx(t.prod)}`).join(" ⊕ ");
-      const res = st.hill_ters_mat[0][0];
-      det.innerHTML = `
-        <div class="det-head">
-          <div><span class="det-badge">TERS TUR ${st.round} · ADIM 1/3</span><span class="det-title">Transpoz Geri Alma ve GF(2⁸) Ters Hill: A⁻¹ · (Sᵀ)</span></div>
-        </div>
-        <div class="det-desc">Önce transpoz geri alınır (Sᵀ), ardından Aşama 2'de GF(2⁸) üzerinde hesaplanan A⁻¹ ile çarpılır.</div>
-        <div class="det-grid">
-          <div class="det-box"><div class="det-lbl">1. Ne Girdi?</div><div class="pair">
-            ${detMatCard("Ters Matris A⁻¹", "Aşama 2'den", st.Ai_mat, "#FB7185", [[0,0],[0,1],[0,2],[0,3]])}
-            <span class="sym">⊗</span>
-            ${detMatCard("Transpoz Sᵀ", "Girişin Transpozu", st.trans_mat, "#22D3EE", [[0,0],[1,0],[2,0],[3,0]])}
-          </div></div>
-          <div class="det-box"><div class="det-lbl">2. (0,0) Hücresi GF(2⁸) Geri Çözümü</div>
-            <div class="math-line">${termsTxt}<br/>= ${prodsTxt} = <span class="hi-out">0x${hx(res)} (${res})</span></div>
-          </div>
-          <div class="det-box"><div class="det-lbl">3. Ne Çıktı?</div><div class="pair">
-            ${detMatCard("Ters Hill Çıktısı", "Ters Adım 2'ye", st.hill_ters_mat, "#34D399", [[0,0]])}
-          </div></div>
-        </div>
-      `;
-    } else if (subIdx === 1) {
-      const a = st.hill_ters_mat[0][0], res = st.sbox_ters_mat[0][0], h = hx(a);
-      det.innerHTML = `
-        <div class="det-head">
-          <div><span class="det-badge">TERS TUR ${st.round} · ADIM 2/3</span><span class="det-title">Ters AES S-Kutusu (InvSBox)</span></div>
-        </div>
-        <div class="det-desc">Her byte ters S-Kutusundan geçirilerek S-Kutusu öncesi değerine geri döndürülür.</div>
-        <div class="det-grid">
-          <div class="det-box"><div class="det-lbl">1. Ne Girdi?</div><div class="pair">
-            ${detMatCard("Ters Hill Çıktısı", "Ters Adım 1'den", st.hill_ters_mat, "#FB7185", [[0,0]])}
-          </div></div>
-          <div class="det-box"><div class="det-lbl">2. Hücre (0,0) Geri Okuması</div>
-            <div class="math-line">Girdi <span class="hi-in">0x${h} (${a})</span> → Ters S-Kutusu → <span class="hi-out">0x${hx(res)} (${res})</span></div>
-          </div>
-          <div class="det-box"><div class="det-lbl">3. Ne Çıktı?</div><div class="pair">
-            ${detMatCard("Ters S-Box Çıktısı", "Ters Adım 3'e", st.sbox_ters_mat, "#34D399", [[0,0]])}
-          </div></div>
-        </div>
-      `;
-    } else {
-      const a = st.sbox_ters_mat[0][0], k = st.K_mat[0][0], res = st.xor_ters_mat[0][0];
-      det.innerHTML = `
-        <div class="det-head">
-          <div><span class="det-badge">TERS TUR ${st.round} · ADIM 3/3</span><span class="det-title">LFSR Anahtarı K${st.round} ile XOR (Geri Alma)</span></div>
-        </div>
-        <div class="det-desc">Aynı K${st.round} tur anahtarı tekrar XOR'lanarak Tur ${st.round}'in orijinal girişi birebir geri elde edilir.</div>
-        <div class="det-grid">
-          <div class="det-box"><div class="det-lbl">1. Ne Girdi?</div><div class="pair">
-            ${detMatCard("Ters S-Box", "Ters Adım 2'den", st.sbox_ters_mat, "#34D399", [[0,0]])}
-            <span class="sym">⊕</span>
-            ${detMatCard(`Aynı K${st.round}`, "LFSR'den", st.K_mat, "#A78BFA", [[0,0]])}
-          </div></div>
-          <div class="det-box"><div class="det-lbl">2. Hücre (0,0) Açık Hesabı</div>
-            <div class="math-line"><span class="hi-in">0x${hx(a)}</span> ⊕ <span class="hi-key">0x${hx(k)}</span> = <span class="hi-out">0x${hx(res)} (${res})</span><br/>
-            <span style="color:#94A3B8;font-size:0.75rem;">İkilik: ${bin8(a)} ⊕ ${bin8(k)} = <b>${bin8(res)}</b></span></div>
-          </div>
-          <div class="det-box"><div class="det-lbl">3. Ne Çıktı?</div><div class="pair">
-            ${detMatCard(`Tur ${st.round} Girişi`, st.next_dst, st.xor_ters_mat, "#22D3EE", [[0,0]])}
-          </div></div>
-        </div>
-      `;
-    }
-  }
-
-  // Yalnızca şifre çözme tamamlandığında (en son adım olan CBC Tersi'nde) doğrulama mesajını göster
-  const slot = document.getElementById("finalBannerSlot");
-  if (DATA.yon === "dec" && sIdx === STAGES.length - 1 && DATA.verified_ok) {
-    slot.innerHTML = `
-      <div class="final-ok-banner">
-        ✓ Blok ${DATA.blok_no} orijinal 128-bit değerlerine birebir geri döndü ve PKCS#7 tamamlaması kaldırıldı → Çözülen Metin: <b>${DATA.plain_text}</b>
-      </div>
-    `;
-  } else {
-    slot.innerHTML = "";
-  }
-
-  requestAnimationFrame(syncHeight);
-}
-
-function goNext() {
-  const st = STAGES[sIdx];
-  if (st.type !== "single" && subIdx < 2) {
-    subIdx++;
-  } else {
-    sIdx = (sIdx + 1) % STAGES.length;
-    subIdx = 0;
-  }
-  renderAll();
-}
-
-function goPrev() {
-  const st = STAGES[sIdx];
-  if (st.type !== "single" && subIdx > 0) {
-    subIdx--;
-  } else {
-    sIdx = (sIdx - 1 + STAGES.length) % STAGES.length;
-    subIdx = STAGES[sIdx].type === "single" ? 0 : 2;
-  }
-  renderAll();
-}
-
-function stopPlay() {
-  if (playTimer) { clearInterval(playTimer); playTimer = null; }
-  const btn = document.getElementById("bPlay");
-  btn.textContent = "▶ Sırayla Anlat";
-  btn.classList.remove("playing");
-}
-
-function startPlay() {
-  stopPlay();
-  const btn = document.getElementById("bPlay");
-  btn.textContent = "⏸ Duraklat";
-  btn.classList.add("playing");
-  playTimer = setInterval(goNext, 1900);
-}
-
-document.getElementById("bNext").onclick = () => { stopPlay(); goNext(); };
-document.getElementById("bPrev").onclick = () => { stopPlay(); goPrev(); };
-document.getElementById("bPlay").onclick = () => { if (playTimer) stopPlay(); else startPlay(); };
-
-if (typeof ResizeObserver !== "undefined") {
-  new ResizeObserver(syncHeight).observe(document.getElementById("boardRoot"));
-}
-if (document.fonts && document.fonts.ready) {
-  document.fonts.ready.then(syncHeight);
-}
-window.addEventListener("load", syncHeight);
-window.addEventListener("resize", syncHeight);
-
-renderAll();
-setTimeout(syncHeight, 120);
-</script>
-</body>
-</html>"""
-
-    components.html(board_template.replace("__PAYLOAD_JSON__", payload_json), height=760, scrolling=False)
-
-
-def mat4_card(baslik: str, kaynak: str, M: Matris4x4, renk: str = "#22D3EE", bicim: str = "hex") -> str:
+def mat4_card(
+    baslik: str,
+    kaynak: str,
+    M: Matris4x4,
+    renk: str = "#22D3EE",
+    bicim: str = "hex",
+    hi_cell: Optional[Tuple[int, int]] = None,
+    hi_row: Optional[int] = None,
+    hi_col: Optional[int] = None,
+) -> str:
     cells: List[str] = []
     for r in range(4):
         for c in range(4):
             v = M[r][c]
             txt = f"{v:02X}" if bicim == "hex" else str(v)
-            cells.append(f'<div class="mat-cell">{txt}</div>')
+            if hi_cell == (r, c):
+                cls = "mat-cell mat-cell-hi"
+            elif hi_row is not None and r == hi_row:
+                cls = "mat-cell mat-cell-row"
+            elif hi_col is not None and c == hi_col:
+                cls = "mat-cell mat-cell-col"
+            else:
+                cls = "mat-cell"
+            cells.append(f'<div class="{cls}">{txt}</div>')
     return (
         f'<div class="mat-card" style="--mat-accent:{renk};">'
         f'<div class="mat-src">{kaynak}</div>'
@@ -1952,6 +821,734 @@ def render_eq_strip(ogeler: List[str]) -> None:
         else:
             parcalar.append(f'<div class="eq-op">{o}</div>')
     render_html(f'<div class="eq-strip">{"".join(parcalar)}</div>')
+
+
+def bit_kutulari_html(deger: int, cls: str) -> str:
+    b_str = f"{deger:08b}"
+    return '<div class="bit-row">' + "".join(f'<span class="bb {cls}">{b}</span>' for b in b_str) + "</div>"
+
+
+def render_vertical_xor_card(
+    baslik: str,
+    lbl1: str,
+    val1: int,
+    lbl2: str,
+    val2: int,
+    lbl_res: str,
+    val_res: int,
+    renk: str = "#22D3EE",
+    alt_not: str = "",
+) -> None:
+    not_html = f'<div style="margin-top:10px;font-size:0.84rem;color:#CBD5E1;">{alt_not}</div>' if alt_not else ""
+    render_html(f"""
+    <div class="zoom-box" style="--zc:{renk};">
+    <div class="zoom-title">🔎 {baslik}</div>
+    <div class="zoom-rule"><b>XOR Kuralı:</b> Üst üste gelen iki bit <b>aynıysa → 0</b>, <b>farklıysa → 1</b> yazılır.</div>
+    <div class="xor-stack">
+    <div class="xor-row">
+    <div class="xor-meta"><span class="xor-lbl">{lbl1}</span><span class="xor-val" style="color:#7DD3FC;">0x{val1:02X} ({val1})</span></div>
+    {bit_kutulari_html(val1, "bb-in")}
+    </div>
+    <div class="xor-row">
+    <div class="xor-meta"><span class="xor-lbl"><b style="color:#FBBF24;">⊕</b> {lbl2}</span><span class="xor-val" style="color:#FDE68A;">0x{val2:02X} ({val2})</span></div>
+    {bit_kutulari_html(val2, "bb-key")}
+    </div>
+    <div class="xor-divider"></div>
+    <div class="xor-row">
+    <div class="xor-meta"><span class="xor-lbl"><b>=</b> {lbl_res}</span><span class="xor-val" style="color:#6EE7B7;">0x{val_res:02X} ({val_res})</span></div>
+    {bit_kutulari_html(val_res, "bb-out")}
+    </div>
+    </div>
+    {not_html}
+    </div>
+    """)
+
+
+def render_pipeline_svg(tur_sayisi: int) -> None:
+    svg = f"""
+    <div class="glass-card" style="padding:14px 16px 10px 16px;">
+    <svg viewBox="0 0 960 142" width="100%" xmlns="http://www.w3.org/2000/svg" style="font-family:'Plus Jakarta Sans',sans-serif;">
+    <defs>
+    <marker id="arrFlow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 0 1 L 10 5 L 0 9 z" fill="#38BDF8"/>
+    </marker>
+    <linearGradient id="gPanel" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0%" stop-color="#172554" stop-opacity="0.55"/>
+    <stop offset="100%" stop-color="#0B1220" stop-opacity="0.92"/>
+    </linearGradient>
+    </defs>
+
+    <rect x="294" y="10" width="464" height="118" rx="16" fill="url(#gPanel)" stroke="#38BDF8" stroke-dasharray="7 5" stroke-width="1.6" stroke-opacity="0.72"/>
+    <text x="526" y="31" fill="#A5F3FC" font-size="12.5" font-weight="800" text-anchor="middle" letter-spacing="0.4">TEKRARLANAN ŞİFRELEME TURU (r = 1 .. {tur_sayisi})</text>
+
+    <rect x="8" y="46" width="118" height="62" rx="12" fill="#0F172A" stroke="#94A3B8" stroke-width="1.8"/>
+    <text x="67" y="72" fill="#FFFFFF" font-size="13" font-weight="800" text-anchor="middle">Açık Blok Pᵢ</text>
+    <text x="67" y="93" fill="#CBD5E1" font-size="10.8" font-weight="600" text-anchor="middle">4×4 (128-bit)</text>
+    <line class="flow-line" x1="126" y1="77" x2="152" y2="77" stroke="#38BDF8" stroke-width="2.4" marker-end="url(#arrFlow)"/>
+
+    <rect x="156" y="46" width="118" height="62" rx="12" fill="#172554" stroke="#60A5FA" stroke-width="1.8"/>
+    <text x="215" y="72" fill="#EFF6FF" font-size="12.5" font-weight="800" text-anchor="middle">CBC XOR</text>
+    <text x="215" y="93" fill="#BAE6FD" font-size="10.8" font-weight="600" text-anchor="middle">IV / Cᵢ₋₁ (16B)</text>
+    <line class="flow-line" x1="274" y1="77" x2="306" y2="77" stroke="#38BDF8" stroke-width="2.4" marker-end="url(#arrFlow)"/>
+
+    <rect x="310" y="46" width="128" height="62" rx="12" fill="#2E1065" stroke="#A78BFA" stroke-width="1.8"/>
+    <text x="374" y="72" fill="#F5F3FF" font-size="12.5" font-weight="800" text-anchor="middle">1. XOR Kᵣ</text>
+    <text x="374" y="93" fill="#DDD6FE" font-size="10.6" font-weight="600" text-anchor="middle">128b Filtreli LFSR</text>
+    <line class="flow-line" x1="438" y1="77" x2="458" y2="77" stroke="#38BDF8" stroke-width="2.4" marker-end="url(#arrFlow)"/>
+
+    <rect x="462" y="46" width="124" height="62" rx="12" fill="#064E3B" stroke="#34D399" stroke-width="1.8"/>
+    <text x="524" y="72" fill="#ECFDF5" font-size="12.5" font-weight="800" text-anchor="middle">2. S-Kutusu</text>
+    <text x="524" y="93" fill="#A7F3D0" font-size="10.8" font-weight="600" text-anchor="middle">AES Karıştırma</text>
+    <line class="flow-line" x1="586" y1="77" x2="606" y2="77" stroke="#38BDF8" stroke-width="2.4" marker-end="url(#arrFlow)"/>
+
+    <rect x="610" y="46" width="134" height="62" rx="12" fill="#4C0519" stroke="#FB7185" stroke-width="1.8"/>
+    <text x="677" y="72" fill="#FFF1F2" font-size="12.5" font-weight="800" text-anchor="middle">3. (A·S)ᵀ</text>
+    <text x="677" y="93" fill="#FECDD3" font-size="10.8" font-weight="600" text-anchor="middle">GF(2⁸) 4×4 Hill</text>
+    <line class="flow-line" x1="744" y1="77" x2="788" y2="77" stroke="#38BDF8" stroke-width="2.4" marker-end="url(#arrFlow)"/>
+
+    <rect x="792" y="46" width="158" height="62" rx="12" fill="#083344" stroke="#22D3EE" stroke-width="2.2"/>
+    <text x="871" y="72" fill="#ECFEFF" font-size="12.5" font-weight="800" text-anchor="middle">Son XOR K_{tur_sayisi + 1}</text>
+    <text x="871" y="93" fill="#A5F3FC" font-size="10.8" font-weight="700" text-anchor="middle">→ Şifreli Blok Cᵢ</text>
+    </svg>
+    </div>
+    """
+    render_html(svg)
+
+
+def render_lfsr_native_section(sifreleyici: KMH128, bicim: str) -> None:
+    """
+    Sade, anlaşılır ve %100 saf Streamlit tabanlı 128-Bit Filtreli LFSR gösterimi.
+    Önceki yazmaç (B1 dışarı çıkar) -> Kaydırma -> Sonraki yazmaç (B16 yeni girer) -> S-Box -> XOR -> K_r.
+    """
+    toplam_anahtar = len(sifreleyici.tur_anahtarlari)
+    if int(st.session_state["lfsr_key_idx"]) >= toplam_anahtar:
+        st.session_state["lfsr_key_idx"] = 0
+    if int(st.session_state["lfsr_byte_idx"]) >= 16:
+        st.session_state["lfsr_byte_idx"] = 0
+
+    k_idx = int(st.session_state["lfsr_key_idx"])
+    b_idx = int(st.session_state["lfsr_byte_idx"])
+    r_pos, c_pos = divmod(b_idx, 4)
+    k_ad = f"K{k_idx + 1} (Son)" if k_idx == sifreleyici.tur_sayisi else f"K{k_idx + 1}"
+
+    render_html("""
+    <div class="formula-callout">
+    <b>128-Bit Filtreli LFSR Nasıl Çalışır? (3 Basit Adım)</b><br/>
+    1. <b>Kaydırma:</b> 128-bitlik yazmaç 16 kutudan (<b>B₁..B₁₆</b>) oluşur. En soldaki <b>B₁</b> dışarı çıkar, diğer kutular 1 adım sola kayar ve en sağdaki <b>B₁₆</b>'ya geri besleme formülünden (<i>x₁ ⊕ x₃ ⊕ x₂₈ ⊕ x₃₀</i>) yeni 8 bit girer.<br/>
+    2. <b>S-Kutusu Filtresi:</b> Doğrusallığı kırmak için dışarı çıkan <b>B₁</b> ile en sağa yeni giren <b>B₁₆</b> ayrı ayrı AES S-Kutusundan geçirilir.<br/>
+    3. <b>XOR → Anahtar Hücresi:</b> İki S-Kutusu sonucu XOR'lanarak tur anahtar matrisinin ilgili hücresine yazılır.
+    </div>
+    """)
+
+    # Üst kontroller: Anahtar seçici + Önceki / Sonraki Byte
+    c1, c2, c3, c4 = st.columns([2.2, 1.6, 1.1, 1.1], gap="small")
+    with c1:
+        sec_k = st.selectbox(
+            "İncelenecek Tur Anahtarı",
+            options=list(range(toplam_anahtar)),
+            index=k_idx,
+            format_func=lambda i: f"Son Anahtar K{i + 1}" if i == sifreleyici.tur_sayisi else f"Tur {i + 1} Anahtarı K{i + 1}",
+            key="lfsr_k_sel",
+        )
+        if sec_k is not None and int(sec_k) != k_idx:
+            st.session_state["lfsr_key_idx"] = int(sec_k)
+            st.session_state["lfsr_byte_idx"] = 0
+            k_idx = int(sec_k)
+            b_idx = 0
+            r_pos, c_pos = 0, 0
+            k_ad = f"K{k_idx + 1} (Son)" if k_idx == sifreleyici.tur_sayisi else f"K{k_idx + 1}"
+
+    with c2:
+        sec_b = st.selectbox(
+            "Üretilen Hücre (Byte)",
+            options=list(range(16)),
+            index=b_idx,
+            format_func=lambda i: f"Hücre ({i // 4}, {i % 4}) — Byte {i + 1}/16",
+            key="lfsr_b_sel",
+        )
+        if sec_b is not None and int(sec_b) != b_idx:
+            st.session_state["lfsr_byte_idx"] = int(sec_b)
+            b_idx = int(sec_b)
+            r_pos, c_pos = divmod(b_idx, 4)
+
+    with c3:
+        st.markdown("<div style='height:27px;'></div>", unsafe_allow_html=True)
+        st.button(
+            "◀ Önceki",
+            use_container_width=True,
+            on_click=lfsr_adim_degistir,
+            args=(-1, toplam_anahtar),
+            key="btn_lfsr_prev",
+        )
+    with c4:
+        st.markdown("<div style='height:27px;'></div>", unsafe_allow_html=True)
+        st.button(
+            "Sonraki ▶",
+            type="primary",
+            use_container_width=True,
+            on_click=lfsr_adim_degistir,
+            args=(1, toplam_anahtar),
+            key="btn_lfsr_next",
+        )
+
+    rec = sifreleyici.anahtar_uretim_izi[k_idx][b_idx]
+    onc_hex = str(rec["onceki_durum"])
+    son_hex = str(rec["sonraki_durum"])
+    ham_b = int(rec["ham_byte"])
+    sag_b = int(rec["sag_byte"])
+    s_ham = int(rec["sbox_ham"])
+    s_sag = int(rec["sbox_sag"])
+    k_val = int(rec["anahtar_byte"])
+
+    # 1. ÖNCEKİ ve SONRAKİ YAZMAÇ (Net kaynak bağlantısı!)
+    onc_boxes = "".join(
+        f'<div class="reg-box {"reg-box-out" if i == 0 else ""}">'
+        f'<span class="reg-idx">B{i + 1}</span><span class="reg-hex">{onc_hex[2 * i:2 * i + 2]}</span></div>'
+        for i in range(16)
+    )
+    son_boxes = "".join(
+        f'<div class="reg-box {"reg-box-new" if i == 15 else ""}">'
+        f'<span class="reg-idx">B{i + 1}</span><span class="reg-hex">{son_hex[2 * i:2 * i + 2]}</span></div>'
+        for i in range(16)
+    )
+
+    render_html(f"""
+    <div class="lfsr-card">
+    <div class="lfsr-stage-lbl">1) Kaydırmadan Önceki 128-Bit Yazmaç — <span style="color:#6EE7B7;">B₁ = 0x{ham_b:02X} Dışarı Çıkar</span></div>
+    <div class="reg-strip">{onc_boxes}</div>
+    <div class="shift-note">◀ Tüm kutular 1 adım sola kayar (B₁ = 0x{ham_b:02X} dışarı çıkar) · Sağdaki B₁₆'ya geri besleme polinomundan yeni 0x{sag_b:02X} girer ◀</div>
+    <div class="lfsr-stage-lbl">2) Kaydırmadan Sonraki 128-Bit Yazmaç — <span style="color:#DDD6FE;">Yeni B₁₆ = 0x{sag_b:02X}</span></div>
+    <div class="reg-strip">{son_boxes}</div>
+    <div class="filter-cards">
+    <div class="fstep" style="--fc:#34D399;">
+    <div class="fstep-lbl">Dışarı Çıkan B₁ → AES S-Kutusu</div>
+    <div class="fstep-main">SBox(0x{ham_b:02X}) = 0x{s_ham:02X}</div>
+    <div class="fstep-sub">Ondalık: {ham_b} → {s_ham}</div>
+    </div>
+    <div class="fstep" style="--fc:#A78BFA;">
+    <div class="fstep-lbl">Yeni En Sağ B₁₆ → AES S-Kutusu</div>
+    <div class="fstep-main">SBox(0x{sag_b:02X}) = 0x{s_sag:02X}</div>
+    <div class="fstep-sub">Ondalık: {sag_b} → {s_sag}</div>
+    </div>
+    <div class="fstep" style="--fc:#22D3EE;">
+    <div class="fstep-lbl">Filtre Sonucu → {k_ad}({r_pos},{c_pos})</div>
+    <div class="fstep-main">0x{s_ham:02X} ⊕ 0x{s_sag:02X} = 0x{k_val:02X}</div>
+    <div class="fstep-sub">Ondalık: {k_val}</div>
+    </div>
+    </div>
+    </div>
+    """)
+
+    # Alt alta 8-bit XOR + Oluşan 4x4 K_r Matrisi yan yana ferah düzen
+    col_xor, col_mat = st.columns([1.65, 1], gap="medium")
+    with col_xor:
+        render_vertical_xor_card(
+            baslik=f"{k_ad}({r_pos},{c_pos}) Hücresinin Alt Alta 8-Bit XOR Hesabı",
+            lbl1=f"SBox(B₁: 0x{ham_b:02X})",
+            val1=s_ham,
+            lbl2=f"SBox(B₁₆: 0x{sag_b:02X})",
+            val2=s_sag,
+            lbl_res=f"{k_ad}({r_pos},{c_pos})",
+            val_res=k_val,
+            renk="#FBBF24",
+            alt_not=f"Hesaplanan <b>0x{k_val:02X} ({k_val})</b> değeri sağdaki {k_ad} matrisinin mavi parlak <b>({r_pos},{c_pos})</b> hücresine yerleşir.",
+        )
+    with col_mat:
+        render_eq_strip([
+            mat4_card(
+                f"{k_ad} Anahtar Matrisi",
+                f"Aktif Hücre: ({r_pos},{c_pos})",
+                sifreleyici.tur_anahtarlari[k_idx],
+                "#A78BFA",
+                bicim,
+                hi_cell=(r_pos, c_pos),
+            )
+        ])
+
+    # Kalabalık yaratmamak için 16 satırlık tablo isteğe bağlı açılır
+    with st.expander(f"📋 {k_ad} Anahtarının Tüm 16 Byte Üretim Tablosunu Göster", expanded=False):
+        satirlar: List[str] = []
+        for idx, b in enumerate(sifreleyici.anahtar_uretim_izi[k_idx]):
+            tr_cls = ' class="row-hi"' if idx == b_idx else ""
+            satirlar.append(
+                f"<tr{tr_cls}>"
+                f"<td>({idx // 4},{idx % 4})</td>"
+                f"<td>{b['ham_bitler']}</td>"
+                f"<td style='color:#6EE7B7;'>0x{b['ham_byte']:02X}</td>"
+                f"<td style='color:#6EE7B7;font-weight:800;'>0x{b['sbox_ham']:02X}</td>"
+                f"<td style='color:#DDD6FE;'>0x{b['sag_byte']:02X}</td>"
+                f"<td style='color:#DDD6FE;font-weight:800;'>0x{b['sbox_sag']:02X}</td>"
+                f"<td style='color:#67E8F9;font-weight:800;'>0x{b['anahtar_byte']:02X} ({b['anahtar_byte']})</td>"
+                f"</tr>"
+            )
+        render_html(f"""
+        <div class="pro-table-wrap">
+        <table class="pro-table">
+        <thead>
+        <tr>
+        <th>Hücre</th><th>Dışarı Çıkan 8 Bit</th><th>B₁ (Çıktı)</th><th>SBox(B₁)</th><th>B₁₆ (Yeni)</th><th>SBox(B₁₆)</th><th>Anahtar k</th>
+        </tr>
+        </thead>
+        <tbody>{"".join(satirlar)}</tbody>
+        </table>
+        </div>
+        """)
+
+
+def render_journey_native(
+    yon: str,
+    b_iz: Dict[str, Any],
+    sifreleyici: KMH128,
+    bicim: str,
+    cozulen_metin: str = "",
+    dogrulandi: bool = False,
+) -> None:
+    """
+    Saf Streamlit tabanlı, net yatay matris denklemli ve alt alta 8-bit büyüteçli
+    Şifreleme / Şifre Çözme anlatım ekranı.
+    """
+    blok_no = int(b_iz["blok_no"])
+    tur_sayisi = sifreleyici.tur_sayisi
+    toplam_asama = tur_sayisi + 2
+    s_key = f"{yon}_stage_idx"
+    sub_key = f"{yon}_sub_idx"
+
+    if int(st.session_state[s_key]) >= toplam_asama:
+        st.session_state[s_key] = 0
+        st.session_state[sub_key] = 0
+
+    s_idx = int(st.session_state[s_key])
+    sub_idx = int(st.session_state[sub_key])
+    onc_cbc_ad = "IV (Başlangıç Vektörü)" if blok_no == 1 else f"Önceki Şifreli Blok C{blok_no - 1}"
+
+    # Aşama etiket listesi
+    if yon == "enc":
+        stage_labels = ["CBC Başlangıç"] + [f"Tur {t}" for t in range(1, tur_sayisi + 1)] + [f"Son XOR (K{tur_sayisi + 1})"]
+    else:
+        stage_labels = [f"Başlangıç (K{tur_sayisi + 1} Tersi)"] + [f"Ters Tur {t}" for t in range(tur_sayisi, 0, -1)] + ["Bitiş (CBC Tersi)"]
+
+    # Üst kontrol satırı: Aşama seçici + Hücre büyüteci + Önceki/Sonraki
+    c1, c2, c3, c4 = st.columns([2.2, 1.4, 1.1, 1.1], gap="small")
+    with c1:
+        sec_s = st.selectbox(
+            "İncelenecek Aşama / Tur",
+            options=list(range(toplam_asama)),
+            index=s_idx,
+            format_func=lambda i: stage_labels[i],
+            key=f"{yon}_stage_box",
+        )
+        if sec_s is not None and int(sec_s) != s_idx:
+            st.session_state[s_key] = int(sec_s)
+            st.session_state[sub_key] = 0
+            s_idx = int(sec_s)
+            sub_idx = 0
+
+    with c2:
+        hucre_secenekleri = [f"({r}, {c})" for r in range(4) for c in range(4)]
+        sec_hucre = st.selectbox(
+            "Açık Hesaplanacak Hücre",
+            options=hucre_secenekleri,
+            key="inspect_cell",
+        ) or "(0, 0)"
+        hr, hc = hucre_koordinati_coz(sec_hucre)
+
+    with c3:
+        st.markdown("<div style='height:27px;'></div>", unsafe_allow_html=True)
+        st.button(
+            "◀ Önceki",
+            use_container_width=True,
+            on_click=journey_step,
+            args=(yon, -1, tur_sayisi),
+            key=f"btn_{yon}_prev",
+        )
+    with c4:
+        st.markdown("<div style='height:27px;'></div>", unsafe_allow_html=True)
+        st.button(
+            "Sonraki ▶",
+            type="primary",
+            use_container_width=True,
+            on_click=journey_step,
+            args=(yon, 1, tur_sayisi),
+            key=f"btn_{yon}_next",
+        )
+
+    # Tur içindeyse 3 alt adım seçme butonları
+    if 1 <= s_idx <= tur_sayisi:
+        if yon == "enc":
+            sub_adlar = [
+                f"1️⃣  LFSR Anahtarı (⊕ K{s_idx})",
+                "2️⃣  AES S-Kutusu",
+                "3️⃣  GF(2⁸) Hill + Transpoz",
+            ]
+        else:
+            gercek_tur = tur_sayisi - s_idx + 1
+            sub_adlar = [
+                "1️⃣  Transpoz + Ters Hill (A⁻¹)",
+                "2️⃣  Ters AES S-Kutusu",
+                f"3️⃣  LFSR Anahtarı (⊕ K{gercek_tur})",
+            ]
+        scols = st.columns(3, gap="small")
+        for idx_sub, lbl in enumerate(sub_adlar):
+            scols[idx_sub].button(
+                lbl,
+                type="primary" if sub_idx == idx_sub else "secondary",
+                use_container_width=True,
+                on_click=journey_sub_sec,
+                args=(yon, idx_sub),
+                key=f"sub_{yon}_{idx_sub}",
+            )
+
+    # =========================================================================
+    # ŞİFRELEME ADIMLARI
+    # =========================================================================
+    if yon == "enc":
+        s_iz = b_iz["sifreleme_izi"]
+
+        if s_idx == 0:
+            # CBC Başlangıç
+            render_step_header(
+                "BAŞLANGIÇ · CBC",
+                f"Blok {blok_no} ile {onc_cbc_ad} XOR İşlemi",
+                "Aynı blokların farklı şifrelenmesini sağlar",
+                "#38BDF8",
+                "rgba(56,189,248,0.16)",
+            )
+            M1, M2, M3 = b_iz["acik_matris"], b_iz["cbc_onceki"], s_iz["giris"]
+            render_eq_strip([
+                mat4_card(f"Açık Blok P{blok_no}", "Metinden Geldi", M1, "#38BDF8", bicim, hi_cell=(hr, hc)),
+                "⊕",
+                mat4_card(onc_cbc_ad, "CBC Vektörü", M2, "#FBBF24", bicim, hi_cell=(hr, hc)),
+                "=",
+                mat4_card("Tur 1 Girişi", "Tur 1'e Aktarılır", M3, "#34D399", bicim, hi_cell=(hr, hc)),
+            ])
+            render_vertical_xor_card(
+                baslik=f"Seçili Hücre ({hr},{hc}) İçin Adım Adım CBC XOR Hesabı",
+                lbl1=f"Açık Blok P{blok_no} ({hr},{hc})",
+                val1=M1[hr][hc],
+                lbl2=f"{onc_cbc_ad} ({hr},{hc})",
+                val2=M2[hr][hc],
+                lbl_res=f"Tur 1 Girişi ({hr},{hc})",
+                val_res=M3[hr][hc],
+                renk="#38BDF8",
+                alt_not="Aynı işlem 4×4 matristeki diğer 15 hücre için de aynı konumdaki elemanlar arasında yapılır.",
+            )
+
+        elif 1 <= s_idx <= tur_sayisi:
+            tv = s_iz["turlar"][s_idx - 1]
+            tn = int(tv["tur"])
+
+            if sub_idx == 0:
+                render_step_header(
+                    f"TUR {tn} · ADIM 1 / 3",
+                    f"128-Bit Filtreli LFSR Tur Anahtarı K{tn} ile XOR",
+                    f"S ← S ⊕ K{tn}",
+                    "#A78BFA",
+                    "rgba(167,139,250,0.16)",
+                )
+                M1, M2, M3 = tv["giris"], tv["K"], tv["xor_sonrasi"]
+                g_src = "CBC'den Geldi" if tn == 1 else f"Tur {tn - 1}'den Geldi"
+                render_eq_strip([
+                    mat4_card(f"Tur {tn} Girişi", g_src, M1, "#38BDF8", bicim, hi_cell=(hr, hc)),
+                    "⊕",
+                    mat4_card(f"Anahtar K{tn}", "128-Bit LFSR'den", M2, "#A78BFA", bicim, hi_cell=(hr, hc)),
+                    "=",
+                    mat4_card("XOR Sonrası", "Adım 2'ye Gider", M3, "#34D399", bicim, hi_cell=(hr, hc)),
+                ])
+                render_vertical_xor_card(
+                    baslik=f"Seçili Hücre ({hr},{hc}) İçin Tur {tn} Anahtar XOR Hesabı",
+                    lbl1=f"Tur {tn} Girişi ({hr},{hc})",
+                    val1=M1[hr][hc],
+                    lbl2=f"Anahtar K{tn} ({hr},{hc})",
+                    val2=M2[hr][hc],
+                    lbl_res=f"XOR Sonrası ({hr},{hc})",
+                    val_res=M3[hr][hc],
+                    renk="#A78BFA",
+                )
+
+            elif sub_idx == 1:
+                render_step_header(
+                    f"TUR {tn} · ADIM 2 / 3",
+                    "AES S-Kutusu (Doğrusal Olmayan Karıştırma)",
+                    "Her byte 16×16 standart AES tablosundan değiştirilir",
+                    "#34D399",
+                    "rgba(52,211,153,0.16)",
+                )
+                M1, M2 = tv["xor_sonrasi"], tv["sbox_sonrasi"]
+                g_val = M1[hr][hc]
+                c_val = M2[hr][hc]
+                render_eq_strip([
+                    mat4_card("Adım 1 Çıktısı", "XOR Sonrası", M1, "#A78BFA", bicim, hi_cell=(hr, hc)),
+                    "➜",
+                    mat4_card("S-Kutusu Çıktısı", "Adım 3'e Gider", M2, "#34D399", bicim, hi_cell=(hr, hc)),
+                ])
+                render_html(f"""
+                <div class="zoom-box" style="--zc:#34D399;">
+                <div class="zoom-title">🔎 Seçili Hücre ({hr},{hc}) İçin AES S-Kutusu Okuması</div>
+                <div class="zoom-rule">Byte iki Hex basamağına ayrılır: <b>1. basamak Satır</b>, <b>2. basamak Sütun</b> olarak 16×16 tablodan okunur.</div>
+                <div class="formula-callout" style="margin:0;">
+                • Girdi: <span class="mono">0x{g_val:02X} ({g_val})</span> → Satır: <span class="mono">{g_val >> 4:X}</span>, Sütun: <span class="mono">{g_val & 0x0F:X}</span><br/>
+                • Tablo Kesişimi: <span class="mono">SBox[{g_val >> 4:X}, {g_val & 0x0F:X}] = 0x{c_val:02X} ({c_val})</span>
+                </div>
+                </div>
+                """)
+                if st.checkbox(
+                    f"16×16 AES S-Kutusu tablosunda ({g_val >> 4:X}, {g_val & 0x0F:X}) kesişimini aç",
+                    value=False,
+                    key=f"chk_sbox_enc_{tn}_{hr}_{hc}",
+                ):
+                    render_sbox_highlight_table(g_val)
+
+            else:
+                render_step_header(
+                    f"TUR {tn} · ADIM 3 / 3",
+                    "GF(2⁸) 4×4 Hill Çarpımı ve Transpoz: (A ⊗ S)ᵀ",
+                    "İndirgenemez Polinom: x⁸ + x⁴ + x³ + x + 1",
+                    "#FB7185",
+                    "rgba(251,113,133,0.16)",
+                )
+                S_in = tv["sbox_sonrasi"]
+                H_ham = tv["hill_ham"]
+                H_out = tv["hill_sonrasi"]
+                render_eq_strip([
+                    mat4_card("Hill Matrisi A", f"Satır {hr} Vurgulu", sifreleyici.A, "#FB7185", bicim, hi_row=hr),
+                    "⊗",
+                    mat4_card("S-Kutusu Çıktısı S", f"Sütun {hc} Vurgulu", S_in, "#34D399", bicim, hi_col=hc),
+                    "=",
+                    mat4_card("Çarpım (A ⊗ S)", f"Hücre ({hr},{hc})", H_ham, "#FBBF24", bicim, hi_cell=(hr, hc)),
+                    "ᵀ➜",
+                    mat4_card(f"Tur {tn} Çıktısı (A⊗S)ᵀ", f"Transpoz → ({hc},{hr})", H_out, "#22D3EE", bicim, hi_cell=(hc, hr)),
+                ])
+                terimler = []
+                carpimlar = []
+                for k in range(4):
+                    a_k = sifreleyici.A[hr][k]
+                    s_k = S_in[k][hc]
+                    p_k = gf_mul(a_k, s_k)
+                    carpimlar.append(p_k)
+                    terimler.append(
+                        f'<div class="gf-term-row">'
+                        f'Terim {k + 1}: A[{hr},{k}] ⊗ S[{k},{hc}] = '
+                        f'<span style="color:#FDA4AF;font-weight:800;">0x{a_k:02X}</span> ⊗ '
+                        f'<span style="color:#6EE7B7;font-weight:800;">0x{s_k:02X}</span> = '
+                        f'<span style="color:#FDE68A;font-weight:800;">0x{p_k:02X}</span> '
+                        f'(<span style="color:#94A3B8;">{p_k:08b}</span>)'
+                        f'</div>'
+                    )
+                son_val = H_ham[hr][hc]
+                tr_not = (
+                    f"({hr},{hc}) köşegen hücresi olduğu için transpozda yeri değişmez."
+                    if hr == hc
+                    else f"Transpoz işlemi satır ile sütunu yer değiştirdiği için bu değer çıktı matrisinde <b>({hc},{hr})</b> konumuna geçer."
+                )
+                render_html(f"""
+                <div class="zoom-box" style="--zc:#FB7185;">
+                <div class="zoom-title">🔎 (A ⊗ S) Matrisinin ({hr},{hc}) Hücresi GF(2⁸) Açık Hesabı</div>
+                <div class="zoom-rule"><b>Kural:</b> A'nın <b>{hr + 1}. satırı</b> ile S'nin <b>{hc + 1}. sütunu</b> GF(2⁸)'de çarpılır ve 4 sonuç birbirleriyle XOR'lanır (GF(2⁸)'de toplama = XOR).</div>
+                <div class="gf-term-list">{"".join(terimler)}</div>
+                <div class="formula-callout" style="margin:0;">
+                • <b>4 Terimin XOR Toplamı:</b> <span class="mono">0x{carpimlar[0]:02X} ⊕ 0x{carpimlar[1]:02X} ⊕ 0x{carpimlar[2]:02X} ⊕ 0x{carpimlar[3]:02X} = 0x{son_val:02X} ({son_val})</span><br/>
+                • <b>Transpoz Adımı:</b> {tr_not}
+                </div>
+                </div>
+                """)
+
+        else:
+            # Son Beyazlatma XOR K_{R+1}
+            render_step_header(
+                "BİTİŞ · SON XOR",
+                f"Son Beyazlatma: Tur {tur_sayisi} Çıktısı ⊕ K{tur_sayisi + 1}",
+                f"Şifreli Blok C{blok_no} tamamlanır",
+                "#22D3EE",
+                "rgba(34,211,238,0.18)",
+            )
+            M1 = s_iz["turlar"][-1]["hill_sonrasi"]
+            M2 = s_iz["son_anahtar"]
+            M3 = s_iz["cikti"]
+            render_eq_strip([
+                mat4_card(f"Tur {tur_sayisi} Çıktısı", f"Tur {tur_sayisi}'den Geldi", M1, "#FB7185", bicim, hi_cell=(hr, hc)),
+                "⊕",
+                mat4_card(f"Son Anahtar K{tur_sayisi + 1}", "128-Bit LFSR'den", M2, "#A78BFA", bicim, hi_cell=(hr, hc)),
+                "=",
+                mat4_card(f"Şifreli Blok C{blok_no}", "Nihai Kapalı Blok", M3, "#22D3EE", bicim, hi_cell=(hr, hc)),
+            ])
+            render_vertical_xor_card(
+                baslik=f"Seçili Hücre ({hr},{hc}) İçin Son Beyazlatma XOR Hesabı",
+                lbl1=f"Tur {tur_sayisi} Çıktısı ({hr},{hc})",
+                val1=M1[hr][hc],
+                lbl2=f"Son Anahtar K{tur_sayisi + 1} ({hr},{hc})",
+                val2=M2[hr][hc],
+                lbl_res=f"Şifreli Blok C{blok_no} ({hr},{hc})",
+                val_res=M3[hr][hc],
+                renk="#22D3EE",
+            )
+            st.success(f"✓ Blok {blok_no} şifrelemesi tamamlandı → Şifreli Hex: **{b_iz['sifreli_blok'].hex().upper()}**")
+
+    # =========================================================================
+    # ŞİFRE ÇÖZME ADIMLARI (SONDAN BAŞA)
+    # =========================================================================
+    else:
+        c_iz = b_iz["cozme_izi"]
+
+        if s_idx == 0:
+            render_step_header(
+                "BAŞLANGIÇ · SON XOR TERSİ",
+                f"Şifreli Blok C{blok_no} ile Son Anahtar K{tur_sayisi + 1} XOR Geri Alınır",
+                "Şifre çözme sondan başa işler",
+                "#22D3EE",
+                "rgba(34,211,238,0.16)",
+            )
+            M1, M2, M3 = c_iz["giris"], c_iz["son_anahtar"], c_iz["son_xor_tersi"]
+            render_eq_strip([
+                mat4_card(f"Şifreli Blok C{blok_no}", "Şifrelemeden Geldi", M1, "#22D3EE", bicim, hi_cell=(hr, hc)),
+                "⊕",
+                mat4_card(f"Son Anahtar K{tur_sayisi + 1}", "128-Bit LFSR'den", M2, "#A78BFA", bicim, hi_cell=(hr, hc)),
+                "=",
+                mat4_card(f"Ters Tur {tur_sayisi} Girişi", f"Ters Tur {tur_sayisi}'e Gider", M3, "#34D399", bicim, hi_cell=(hr, hc)),
+            ])
+            render_vertical_xor_card(
+                baslik=f"Seçili Hücre ({hr},{hc}) İçin Son Beyazlatma Geri Alma Hesabı",
+                lbl1=f"Şifreli C{blok_no} ({hr},{hc})",
+                val1=M1[hr][hc],
+                lbl2=f"Anahtar K{tur_sayisi + 1} ({hr},{hc})",
+                val2=M2[hr][hc],
+                lbl_res=f"Ters Tur {tur_sayisi} Girişi",
+                val_res=M3[hr][hc],
+                renk="#22D3EE",
+            )
+
+        elif 1 <= s_idx <= tur_sayisi:
+            tv = c_iz["turlar"][s_idx - 1]
+            tn = int(tv["tur"])
+
+            if sub_idx == 0:
+                render_step_header(
+                    f"TERS TUR {tn} · ADIM 1 / 3",
+                    "Transpoz Geri Alma ve GF(2⁸) Ters Hill: A⁻¹ ⊗ (Sᵀ)",
+                    "Hill katmanı A⁻¹ ile geri çözülür",
+                    "#FB7185",
+                    "rgba(251,113,133,0.16)",
+                )
+                S_in = tv["giris"]
+                S_tr = tv["transpoz_sonrasi"]
+                H_out = tv["hill_ters_sonrasi"]
+                render_eq_strip([
+                    mat4_card("Ters Matris A⁻¹", f"Satır {hr} Vurgulu", sifreleyici.A_ters, "#FB7185", bicim, hi_row=hr),
+                    "⊗",
+                    mat4_card("Transpoz Sᵀ", f"Sütun {hc} Vurgulu", S_tr, "#22D3EE", bicim, hi_col=hc),
+                    "=",
+                    mat4_card("Ters Hill Çıktısı", f"Hücre ({hr},{hc})", H_out, "#34D399", bicim, hi_cell=(hr, hc)),
+                ])
+                terimler = []
+                carpimlar = []
+                for k in range(4):
+                    a_k = sifreleyici.A_ters[hr][k]
+                    s_k = S_tr[k][hc]
+                    p_k = gf_mul(a_k, s_k)
+                    carpimlar.append(p_k)
+                    terimler.append(
+                        f'<div class="gf-term-row">'
+                        f'Terim {k + 1}: A⁻¹[{hr},{k}] ⊗ Sᵀ[{k},{hc}] = '
+                        f'<span style="color:#FDA4AF;font-weight:800;">0x{a_k:02X}</span> ⊗ '
+                        f'<span style="color:#7DD3FC;font-weight:800;">0x{s_k:02X}</span> = '
+                        f'<span style="color:#FDE68A;font-weight:800;">0x{p_k:02X}</span>'
+                        f'</div>'
+                    )
+                son_val = H_out[hr][hc]
+                render_html(f"""
+                <div class="zoom-box" style="--zc:#FB7185;">
+                <div class="zoom-title">🔎 ({hr},{hc}) Hücresi İçin Ters Hill (A⁻¹ ⊗ Sᵀ) Hesabı</div>
+                <div class="zoom-rule">Önce giriş matrisinin transpozu (Sᵀ) alınır, sonra A⁻¹'in <b>{hr + 1}. satırı</b> ile Sᵀ'nin <b>{hc + 1}. sütunu</b> GF(2⁸)'de çarpılıp XOR'lanır.</div>
+                <div class="gf-term-list">{"".join(terimler)}</div>
+                <div class="formula-callout" style="margin:0;">
+                • <b>4 Terimin XOR Toplamı:</b> <span class="mono">0x{carpimlar[0]:02X} ⊕ 0x{carpimlar[1]:02X} ⊕ 0x{carpimlar[2]:02X} ⊕ 0x{carpimlar[3]:02X} = 0x{son_val:02X} ({son_val})</span>
+                </div>
+                </div>
+                """)
+
+            elif sub_idx == 1:
+                render_step_header(
+                    f"TERS TUR {tn} · ADIM 2 / 3",
+                    "Ters AES S-Kutusu (InvSBox)",
+                    "S-Kutusu dönüşümü birebir geri alınır",
+                    "#34D399",
+                    "rgba(52,211,153,0.16)",
+                )
+                M1, M2 = tv["hill_ters_sonrasi"], tv["sbox_ters_sonrasi"]
+                g_val = M1[hr][hc]
+                c_val = M2[hr][hc]
+                render_eq_strip([
+                    mat4_card("Ters Hill Çıktısı", "Ters Adım 1'den", M1, "#FB7185", bicim, hi_cell=(hr, hc)),
+                    "➜",
+                    mat4_card("Ters S-Kutusu Çıktısı", "Ters Adım 3'e Gider", M2, "#34D399", bicim, hi_cell=(hr, hc)),
+                ])
+                render_html(f"""
+                <div class="zoom-box" style="--zc:#34D399;">
+                <div class="zoom-title">🔎 Seçili Hücre ({hr},{hc}) İçin Ters S-Kutusu Geri Dönüşümü</div>
+                <div class="formula-callout" style="margin:0;">
+                • Girdi: <span class="mono">0x{g_val:02X} ({g_val})</span> → Ters AES S-Kutusu → <span class="mono">0x{c_val:02X} ({c_val})</span>
+                </div>
+                </div>
+                """)
+
+            else:
+                render_step_header(
+                    f"TERS TUR {tn} · ADIM 3 / 3",
+                    f"LFSR Tur Anahtarı K{tn} ile XOR (Geri Alma)",
+                    f"Tur {tn} girişi birebir geri elde edilir",
+                    "#A78BFA",
+                    "rgba(167,139,250,0.16)",
+                )
+                M1, M2, M3 = tv["sbox_ters_sonrasi"], tv["K"], tv["xor_ters_sonrasi"]
+                dst = "CBC Tersi'ne Gider" if tn == 1 else f"Ters Tur {tn - 1}'e Gider"
+                render_eq_strip([
+                    mat4_card("Ters S-Kutusu", "Ters Adım 2'den", M1, "#34D399", bicim, hi_cell=(hr, hc)),
+                    "⊕",
+                    mat4_card(f"Aynı Anahtar K{tn}", "128-Bit LFSR'den", M2, "#A78BFA", bicim, hi_cell=(hr, hc)),
+                    "=",
+                    mat4_card(f"Tur {tn} Girişi", dst, M3, "#22D3EE", bicim, hi_cell=(hr, hc)),
+                ])
+                render_vertical_xor_card(
+                    baslik=f"Seçili Hücre ({hr},{hc}) İçin Tur {tn} Anahtar Geri Alma Hesabı",
+                    lbl1=f"Ters S-Kutusu ({hr},{hc})",
+                    val1=M1[hr][hc],
+                    lbl2=f"Anahtar K{tn} ({hr},{hc})",
+                    val2=M2[hr][hc],
+                    lbl_res=f"Tur {tn} Girişi ({hr},{hc})",
+                    val_res=M3[hr][hc],
+                    renk="#A78BFA",
+                )
+
+        else:
+            # Bitiş: CBC Tersi -> Doğrulama kutusu YALNIZCA burada görünür!
+            render_step_header(
+                "BİTİŞ · CBC GERİ ALMA",
+                f"Ters Tur 1 Çıktısı ⊕ {onc_cbc_ad} = Orijinal Blok P{blok_no}'",
+                "Şifre çözme tamamlandı",
+                "#34D399",
+                "rgba(52,211,153,0.18)",
+            )
+            M1, M2, M3 = c_iz["cikti"], b_iz["cbc_onceki"], b_iz["geri_matris"]
+            render_eq_strip([
+                mat4_card("Ters Tur 1 Çıktısı", "Ters Turlardan Geldi", M1, "#A78BFA", bicim, hi_cell=(hr, hc)),
+                "⊕",
+                mat4_card(onc_cbc_ad, "CBC Vektörü", M2, "#FBBF24", bicim, hi_cell=(hr, hc)),
+                "=",
+                mat4_card(f"Çözülen Blok P{blok_no}'", "Orijinal Veri ✓", M3, "#34D399", bicim, hi_cell=(hr, hc)),
+            ])
+            render_vertical_xor_card(
+                baslik=f"Seçili Hücre ({hr},{hc}) İçin CBC Geri Alma Hesabı",
+                lbl1=f"Ters Tur 1 Çıktısı ({hr},{hc})",
+                val1=M1[hr][hc],
+                lbl2=f"{onc_cbc_ad} ({hr},{hc})",
+                val2=M2[hr][hc],
+                lbl_res=f"Orijinal P{blok_no}' ({hr},{hc})",
+                val_res=M3[hr][hc],
+                renk="#34D399",
+            )
+            if dogrulandi:
+                st.success(
+                    f"✓ Blok {blok_no} orijinal 128-bit değerlerine birebir geri döndü ve PKCS#7 tamamlaması kaldırıldı → Çözülen Metin: **{cozulen_metin}**"
+                )
 
 
 def render_sbox_highlight_table(girdi_byte: int) -> None:
@@ -2277,7 +1874,7 @@ elif aktif_sayfa == "adim":
         ) or ""
     with c_bicim:
         bicim_sec = st.radio(
-            "Detay Matris Gösterimi",
+            "Matris Gösterimi",
             options=["Hex (00–FF)", "Ondalık (0–255)"],
             key="trace_fmt_radio",
         ) or "Hex (00–FF)"
@@ -2291,8 +1888,8 @@ elif aktif_sayfa == "adim":
         ASAMALAR = [
             (1, "1️⃣  Metin & 128b Blok"),
             (2, "2️⃣  GF(2⁸) Hill & LFSR"),
-            (3, "3️⃣  Şifreleme Haritası"),
-            (4, "4️⃣  Şifre Çözme Haritası"),
+            (3, "3️⃣  Şifreleme Adımları"),
+            (4, "4️⃣  Şifre Çözme Adımları"),
         ]
         st_cols = st.columns(4, gap="small")
         aktif_asama = int(st.session_state["aktif_asama"])
@@ -2335,7 +1932,7 @@ elif aktif_sayfa == "adim":
             <div class="formula-callout">
             • <b>Sonlu Cisim Avantajı:</b> GF(2⁸) bir cisim olduğu için 0 dışındaki her elemanın çarpımsal tersi vardır; dolayısıyla bir 4×4 matrisin tersinir olması için yalnızca <b>det(A) ≠ 0</b> yeterlidir.<br/>
             • <b>Determinant (GF2⁸):</b> det(A) = <span class="mono">0x{hb['det_gf']:02X} ({hb['det_gf']})</span> ≠ 0 → Gauss-Jordan elemesiyle <span class="mono">A⁻¹</span> benzersiz olarak hesaplanır.<br/>
-            • <b>Birim Matris Doğrulaması:</b> GF(2⁸) üzerinde <span class="mono">A ⊗ A⁻¹ = I₄</span> sağlandığı aşağıda doğrulanmıştır.
+            • <b>Birim Matris Doğrulaması:</b> GF(2⁸) üzerinde <span class="mono">A ⊗ A⁻¹ = I₄</span> sağlandığı hemen aşağıda doğrulanmıştır.
             </div>
             """)
             render_eq_strip([
@@ -2350,12 +1947,12 @@ elif aktif_sayfa == "adim":
 
             render_step_header(
                 "BÖLÜM B",
-                f"Canlı 128-Bit Doğrusal Olmayan Filtreli LFSR Stüdyosu (K₁ .. K_{tur_sayisi + 1})",
+                f"128-Bit Doğrusal Olmayan Filtreli LFSR (K₁ .. K_{tur_sayisi + 1})",
                 "Her tur anahtarı 16 byte = 4×4 matris",
                 "#FBBF24",
                 "rgba(251,191,36,0.16)",
             )
-            render_interactive_lfsr_studio(sifreleyici)
+            render_lfsr_native_section(sifreleyici, bicim)
 
         elif aktif_asama == 3:
             blok_sayisi = len(iz["bloklar"])
@@ -2375,15 +1972,7 @@ elif aktif_sayfa == "adim":
                 secili_no = 1
 
             b_iz = iz["bloklar"][secili_no - 1]
-            render_unified_journey_board("enc", b_iz, sifreleyici, bicim)
-
-            t1_giris = b_iz["sifreleme_izi"]["turlar"][0]["xor_sonrasi"][0][0]
-            if st.checkbox(
-                f"16×16 AES S-Kutusu tablosunda Tur 1 (0,0) hücresinin ({t1_giris >> 4:X}, {t1_giris & 0x0F:X}) kesişimini aç",
-                value=False,
-                key="enc_sbox_chk",
-            ):
-                render_sbox_highlight_table(t1_giris)
+            render_journey_native("enc", b_iz, sifreleyici, bicim)
 
         elif aktif_asama == 4:
             blok_sayisi = len(iz["bloklar"])
@@ -2406,7 +1995,7 @@ elif aktif_sayfa == "adim":
             cozulen_metin = iz["cozulen_veri"].decode("utf-8")
             dogrulandi = bool(b_iz["eslesti"] and cozulen_metin == iz_metin)
 
-            render_unified_journey_board(
+            render_journey_native(
                 "dec",
                 b_iz,
                 sifreleyici,
