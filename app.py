@@ -192,29 +192,64 @@ def byte_etiketleri_olustur(metin: str, tamamlanmis: bytes) -> List[str]:
     return etiketler
 
 
-def sayfayi_yukari_kaydir() -> None:
-    """Aşama veya sekme değiştiğinde ana sayfayı doğrudan en tepeye alır."""
+def sayfa_araclari_calistir(yukari_git: bool) -> None:
+    """
+    1) Tüm açılır menülerin (selectbox) yazı alanını salt-okunur yapar (silme/yazma kapanır).
+    2) İstenirse sayfayı en yukarı kaydırır.
+    """
     nonce = time.time_ns()
+    scroll_flag = "true" if yukari_git else "false"
     components.html(
-        f"""<!-- scroll-{nonce} -->
+        f"""<!-- ui-helper-{nonce} -->
         <script>
-        function goTop() {{
+        (function() {{
             try {{
                 const doc = window.parent.document;
-                const targets = [
-                    doc.querySelector('[data-testid="stAppViewContainer"]'),
-                    doc.querySelector('[data-testid="stMain"]'),
-                    doc.querySelector('section.main'),
-                    doc.documentElement,
-                    doc.body
-                ];
-                targets.forEach(el => {{ if (el) el.scrollTop = 0; }});
-                window.parent.scrollTo({{ top: 0, behavior: 'instant' }});
+
+                function lockSelects() {{
+                    const inputs = doc.querySelectorAll('div[data-baseweb="select"] input');
+                    inputs.forEach(function(inp) {{
+                        inp.setAttribute('readonly', 'readonly');
+                        inp.setAttribute('inputmode', 'none');
+                        if (!inp.dataset.kmhLocked) {{
+                            inp.dataset.kmhLocked = '1';
+                            inp.addEventListener('keydown', function(e) {{
+                                if (e.key === 'Backspace' || e.key === 'Delete' || (e.key.length === 1 && !e.ctrlKey && !e.metaKey)) {{
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                }}
+                            }}, true);
+                        }}
+                    }});
+                }}
+
+                lockSelects();
+                setTimeout(lockSelects, 80);
+                setTimeout(lockSelects, 250);
+
+                if (!window.parent.__kmhSelectObs && typeof MutationObserver !== 'undefined') {{
+                    window.parent.__kmhSelectObs = new MutationObserver(lockSelects);
+                    window.parent.__kmhSelectObs.observe(doc.body, {{ childList: true, subtree: true }});
+                }}
+
+                if ({scroll_flag}) {{
+                    function goTop() {{
+                        const targets = [
+                            doc.querySelector('[data-testid="stAppViewContainer"]'),
+                            doc.querySelector('[data-testid="stMain"]'),
+                            doc.querySelector('section.main'),
+                            doc.documentElement,
+                            doc.body
+                        ];
+                        targets.forEach(function(el) {{ if (el) el.scrollTop = 0; }});
+                        window.parent.scrollTo({{ top: 0, behavior: 'instant' }});
+                    }}
+                    goTop();
+                    setTimeout(goTop, 60);
+                    setTimeout(goTop, 180);
+                }}
             }} catch (e) {{}}
-        }}
-        goTop();
-        setTimeout(goTop, 60);
-        setTimeout(goTop, 180);
+        }})();
         </script>
         """,
         height=0,
@@ -222,7 +257,7 @@ def sayfayi_yukari_kaydir() -> None:
 
 
 # =============================================================================
-# ÖZEL CSS — TIKLANABİLİR MATRİS HÜCRELERİ, ÇAPRAZ LFSR RENKLERİ, SIFIR BOŞLUK
+# ÖZEL CSS — YÜKSEK KONTRASTLI HÜCRELER, SABİT SEÇİM KUTULARI, SIFIR BOŞLUK
 # =============================================================================
 
 CUSTOM_CSS = """
@@ -282,7 +317,19 @@ h1, h2, h3, h4, h5 {
     border-right: 1px solid rgba(56, 189, 248, 0.22) !important;
 }
 
-/* Gizli işaretçiler ve 0px scroll iframe boşluk bırakmasın */
+/* Açılır menü yazısı sabit görünsün (imleç ve metin seçimi kapalı) */
+div[data-baseweb="select"],
+div[data-baseweb="select"] > div {
+    cursor: pointer !important;
+}
+
+div[data-baseweb="select"] input {
+    caret-color: transparent !important;
+    cursor: pointer !important;
+    user-select: none !important;
+}
+
+/* Gizli işaretçiler ve 0px yardımcı iframe boşluk bırakmasın */
 [data-testid="stElementContainer"]:has(iframe[height="0"]),
 [data-testid="stElementContainer"]:has(.mat-bracket-marker),
 [data-testid="stElementContainer"]:has(.cmat-marker),
@@ -292,6 +339,8 @@ h1, h2, h3, h4, h5 {
     margin: 0 !important;
     padding: 0 !important;
     overflow: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
 }
 
 /* Sol Menüde Gerçek 4x4 Matris Giriş Çerçevesi */
@@ -399,7 +448,7 @@ h1, h2, h3, h4, h5 {
     padding: 2px 0 !important;
     border-radius: 7px !important;
     font-family: 'JetBrains Mono', monospace !important;
-    font-size: 0.88rem !important;
+    font-size: 0.9rem !important;
     font-weight: 800 !important;
     line-height: 1 !important;
     box-shadow: none !important;
@@ -411,6 +460,10 @@ h1, h2, h3, h4, h5 {
     border: 1px solid rgba(148, 163, 184, 0.25) !important;
 }
 
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-marker) .stButton > button[kind="secondary"] p {
+    color: #F1F5F9 !important;
+}
+
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-marker) .stButton > button[kind="secondary"]:hover {
     background: rgba(34, 211, 238, 0.18) !important;
     border-color: #22D3EE !important;
@@ -418,26 +471,32 @@ h1, h2, h3, h4, h5 {
     transform: translateY(-1px);
 }
 
-/* Aktif tıklanan hücre vurgusu (Varsayılan: Camgöbeği) */
+/* Aktif tıklanan hücre vurgusu: Yüksek kontrastlı koyu okyanus + net beyaz yazı + parlak kenarlık */
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-marker) .stButton > button[kind="primary"] {
-    background: #22D3EE !important;
-    color: #04101F !important;
-    border: 1.5px solid #FFFFFF !important;
-    box-shadow: 0 0 12px rgba(34, 211, 238, 0.65) !important;
+    background: linear-gradient(145deg, #0C4A6E 0%, #0E7490 100%) !important;
+    color: #FFFFFF !important;
+    border: 2px solid #22D3EE !important;
+    box-shadow: 0 0 12px rgba(34, 211, 238, 0.55) !important;
+}
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-marker) .stButton > button[kind="primary"] p,
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-marker) .stButton > button[kind="primary"] span {
+    color: #FFFFFF !important;
+    font-weight: 900 !important;
 }
 
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-hi-rose) .stButton > button[kind="primary"] {
-    background: rgba(251, 113, 133, 0.35) !important;
-    color: #FFF1F2 !important;
-    border: 1.5px solid #FB7185 !important;
-    box-shadow: 0 0 10px rgba(251, 113, 133, 0.4) !important;
+    background: rgba(159, 18, 57, 0.72) !important;
+    color: #FFFFFF !important;
+    border: 2px solid #FB7185 !important;
+    box-shadow: 0 0 10px rgba(251, 113, 133, 0.45) !important;
 }
 
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-hi-emerald) .stButton > button[kind="primary"] {
-    background: rgba(52, 211, 153, 0.32) !important;
-    color: #ECFDF5 !important;
-    border: 1.5px solid #34D399 !important;
-    box-shadow: 0 0 10px rgba(52, 211, 153, 0.4) !important;
+    background: rgba(6, 95, 70, 0.78) !important;
+    color: #FFFFFF !important;
+    border: 2px solid #34D399 !important;
+    box-shadow: 0 0 10px rgba(52, 211, 153, 0.45) !important;
 }
 
 .cmat-hdr {
@@ -988,8 +1047,7 @@ def render_vertical_xor_card(
 
 def render_full_system_schematic(tur_sayisi: int) -> None:
     """
-    Ders kitabı blok diyagramı formatında (durum kutuları, geri besleme döngüleri,
-    dairesel f_s / f / XOR operatörleri) tüm KMH-128 sistem mimarisi şeması.
+    Sadeleştirilmiş KMH-128 Tam Sistem Mimarisi (Kr altındaki kesikli çerçeve kaldırıldı).
     """
     svg = f"""
     <div class="glass-card" style="padding:16px 18px 14px 18px;">
@@ -1071,9 +1129,8 @@ def render_full_system_schematic(tur_sayisi: int) -> None:
     <text x="168" y="236" fill="#7DD3FC" font-size="9.5" font-weight="800" text-anchor="middle">CBC</text>
     <line class="flow-line" x1="186" y1="262" x2="258" y2="262" stroke="#38BDF8" stroke-width="2.2" marker-end="url(#arrSky)"/>
 
-    <!-- Tekrarlanan Tur Kutusu -->
-    <rect x="220" y="218" width="504" height="104" rx="14" fill="rgba(15,23,42,0.72)" stroke="#38BDF8" stroke-dasharray="6 4" stroke-width="1.5"/>
-    <text x="530" y="234" fill="#67E8F9" font-size="11" font-weight="800" text-anchor="middle">TEKRARLANAN ŞİFRELEME TURU (r = 1 .. {tur_sayisi})</text>
+    <!-- Tur Basligi (Dis kesikli cerceve olmadan temiz gorunum) -->
+    <text x="502" y="226" fill="#67E8F9" font-size="11.5" font-weight="800" text-anchor="middle" letter-spacing="0.4">TEKRARLANAN ŞİFRELEME TURU (r = 1 .. {tur_sayisi})</text>
 
     <!-- 1. Tur Anahtari XOR -->
     <circle cx="282" cy="262" r="18" fill="#2E1065" stroke="#A78BFA" stroke-width="2"/>
@@ -1191,7 +1248,6 @@ def render_lfsr_native_section(sifreleyici: KMH128, bicim: str) -> None:
                 f'<span class="reg-hex" style="color:{txt_c};">{hx_byte}</span></div>'
             )
 
-    # Çapraz kaydırma okları
     arrow_cells: List[str] = ['<div style="color:#34D399;">⬇</div>']
     for i in range(15):
         bdr, _, _ = SHIFT_PALETTE[i]
@@ -1307,8 +1363,7 @@ def render_journey_native(
     dogrulandi: bool = False,
 ) -> None:
     """
-    Açılır hücre menüsü ve önceki/sonraki butonları olmadan, doğrudan matris hücrelerine
-    tıklanarak kontrol edilen Şifreleme / Şifre Çözme anlatım ekranı.
+    Doğrudan matris hücrelerine tıklanarak kontrol edilen Şifreleme / Şifre Çözme ekranı.
     """
     blok_no = int(b_iz["blok_no"])
     tur_sayisi = sifreleyici.tur_sayisi
@@ -2350,6 +2405,5 @@ elif aktif_sayfa == "test":
             </div>
             """)
 
-# Aşama veya sayfa geçişi yapıldıysa pencereyi en yukarı al
-if st.session_state.pop("yukari_kaydir", False):
-    sayfayi_yukari_kaydir()
+# Açılır menüleri salt-okunur kilitle ve gerekiyorsa sayfayı en yukarı kaydır
+sayfa_araclari_calistir(bool(st.session_state.pop("yukari_kaydir", False)))
