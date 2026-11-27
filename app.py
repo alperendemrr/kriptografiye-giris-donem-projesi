@@ -1016,28 +1016,26 @@ def render_full_system_schematic(tur_sayisi: int) -> None:
     </marker>
     </defs>
 
-    <!-- ========================================================= -->
-    <!-- ÜST BÖLÜM: 128-BİT FİLTRELİ LFSR ANAHTAR ÜRETECİ          -->
-    <!-- ========================================================= -->
+    <!-- UST BOLUM: 128-BIT FILTRELI LFSR ANAHTAR URETECI -->
     <rect x="20" y="10" width="520" height="174" rx="14" fill="#0B1325" stroke="#FBBF24" stroke-dasharray="6 4" stroke-width="1.4" stroke-opacity="0.72"/>
     <text x="280" y="30" fill="#FEF08A" font-size="11.5" font-weight="800" text-anchor="middle" letter-spacing="0.5">ANAHTAR ÜRETECİ: 128-BİT DOĞRUSAL OLMAYAN FİLTRELİ LFSR</text>
 
-    <!-- σ_0 Başlangıç Anahtarı -->
+    <!-- Baslangic Anahtari -->
     <rect x="396" y="45" width="124" height="38" rx="9" fill="#2E1065" stroke="#A78BFA" stroke-width="1.6"/>
     <text x="458" y="62" fill="#FFFFFF" font-size="11.5" font-weight="800" text-anchor="middle">σ₀ (128-bit)</text>
     <text x="458" y="76" fill="#DDD6FE" font-size="9.5" font-weight="600" text-anchor="middle">Başlangıç Anahtarı</text>
     <line x1="396" y1="64" x2="346" y2="64" stroke="#A78BFA" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arrInd)"/>
 
-    <!-- σ_r Durum Yazmacı Kutusu -->
+    <!-- Durum Yazmaci Kutusu -->
     <rect x="224" y="42" width="116" height="44" rx="8" fill="#172554" stroke="#FBBF24" stroke-width="2"/>
     <text x="282" y="63" fill="#FFFFFF" font-size="15" font-weight="800" text-anchor="middle" font-style="italic">σᵣ</text>
     <text x="282" y="79" fill="#BAE6FD" font-size="9.5" font-weight="700" text-anchor="middle">128-bit (B₁..B₁₆)</text>
 
-    <!-- σ_r -> f dikey hattı -->
+    <!-- Dikey hat -->
     <line x1="282" y1="86" x2="282" y2="127" stroke="#FBBF24" stroke-width="2" marker-end="url(#arrAmb)"/>
     <circle cx="282" cy="105" r="4" fill="#FBBF24"/>
 
-    <!-- Geri besleme kolu: dot -> f_s -> σ_{r+1} -> σ_r -->
+    <!-- Geri besleme kolu -->
     <line x1="282" y1="105" x2="170" y2="105" stroke="#FBBF24" stroke-width="2" marker-end="url(#arrAmb)"/>
     <circle cx="146" cy="105" r="20" fill="#1E1B4B" stroke="#FBBF24" stroke-width="2"/>
     <text x="146" y="110" fill="#FEF08A" font-size="14" font-weight="800" text-anchor="middle" font-style="italic">fₛ</text>
@@ -1046,26 +1044,22 @@ def render_full_system_schematic(tur_sayisi: int) -> None:
     <polyline points="146,85 146,64 218,64" fill="none" stroke="#FBBF24" stroke-width="2" marker-end="url(#arrAmb)"/>
     <text x="176" y="56" fill="#FEF08A" font-size="12" font-weight="800" text-anchor="middle" font-style="italic">σᵣ₊₁</text>
 
-    <!-- Doğrusal Olmayan Filtre Dairesi f -->
+    <!-- Dogrusal Olmayan Filtre Dairesi -->
     <circle cx="282" cy="150" r="20" fill="#1E1B4B" stroke="#A78BFA" stroke-width="2"/>
     <text x="282" y="155" fill="#FFFFFF" font-size="15" font-weight="800" text-anchor="middle" font-style="italic">f</text>
     <text x="196" y="173" fill="#DDD6FE" font-size="9.5" font-weight="700" text-anchor="middle">SBox(B₁) ⊕ SBox(B₁₆)</text>
 
-    <!-- f -> K_r (aşağı Tur ⊕'ya) -->
+    <!-- Tur Anahtari Hatti -->
     <line class="flow-line" x1="282" y1="170" x2="282" y2="236" stroke="#A78BFA" stroke-width="2.2" marker-end="url(#arrInd)"/>
     <rect x="290" y="190" width="76" height="20" rx="5" fill="#1E1B4B" stroke="#A78BFA" stroke-width="1"/>
     <text x="328" y="204" fill="#E0E7FF" font-size="10.5" font-weight="800" text-anchor="middle">Kᵣ (4×4)</text>
 
-    <!-- f -> K_{R+1} (sağa Son Beyazlatma ⊕'ya) -->
+    <!-- Son Beyazlatma Anahtar Hatti -->
     <polyline class="flow-line" points="302,150 784,150 784,236" fill="none" stroke="#A78BFA" stroke-width="2.2" marker-end="url(#arrInd)"/>
     <rect x="646" y="138" width="114" height="22" rx="6" fill="#1E1B4B" stroke="#A78BFA" stroke-width="1"/>
-    <text x="703" y="153" fill="#E0E7FF" font-size="10.5" font-weight="800" text-anchor="middle">Son Anahtar K_{tur_sayisi + 1}</text>
+    <text x="703" y="153" fill="#E0E7FF" font-size="10.5" font-weight="800" text-anchor="middle">Son Anahtar K{tur_sayisi + 1}</text>
 
-    <!-- ========================================================= -->
-    <!-- ALT BÖLÜM: CBC ZİNCİRLEME VE R TURLU ŞİFRELEME            -->
-    <!-- ========================================================= -->
-
-    <!-- Açık Metin P_i -->
+    <!-- ALT BOLUM: CBC ZINCIRLEME VE R TURLU SIFRELEME -->
     <rect x="20" y="238" width="98" height="48" rx="10" fill="#0F172A" stroke="#38BDF8" stroke-width="2"/>
     <text x="69" y="259" fill="#FFFFFF" font-size="13.5" font-weight="800" text-anchor="middle" font-style="italic">Pᵢ</text>
     <text x="69" y="276" fill="#BAE6FD" font-size="9.5" font-weight="700" text-anchor="middle">Açık Blok (128b)</text>
@@ -1077,11 +1071,11 @@ def render_full_system_schematic(tur_sayisi: int) -> None:
     <text x="168" y="236" fill="#7DD3FC" font-size="9.5" font-weight="800" text-anchor="middle">CBC</text>
     <line class="flow-line" x1="186" y1="262" x2="258" y2="262" stroke="#38BDF8" stroke-width="2.2" marker-end="url(#arrSky)"/>
 
-    <!-- Tekrarlanan Tur Kutusu (r = 1 .. R) -->
+    <!-- Tekrarlanan Tur Kutusu -->
     <rect x="220" y="218" width="504" height="104" rx="14" fill="rgba(15,23,42,0.72)" stroke="#38BDF8" stroke-dasharray="6 4" stroke-width="1.5"/>
     <text x="530" y="234" fill="#67E8F9" font-size="11" font-weight="800" text-anchor="middle">TEKRARLANAN ŞİFRELEME TURU (r = 1 .. {tur_sayisi})</text>
 
-    <!-- 1. Tur Anahtarı XOR -->
+    <!-- 1. Tur Anahtari XOR -->
     <circle cx="282" cy="262" r="18" fill="#2E1065" stroke="#A78BFA" stroke-width="2"/>
     <text x="282" y="268" fill="#FFFFFF" font-size="18" font-weight="800" text-anchor="middle">⊕</text>
     <line class="flow-line" x1="300" y1="262" x2="342" y2="262" stroke="#38BDF8" stroke-width="2.2" marker-end="url(#arrSky)"/>
@@ -1097,30 +1091,28 @@ def render_full_system_schematic(tur_sayisi: int) -> None:
     <text x="582" y="260" fill="#FFFFFF" font-size="12.5" font-weight="800" text-anchor="middle">Hill (A ⊗ S)ᵀ</text>
     <text x="582" y="275" fill="#FECDD3" font-size="9.5" font-weight="600" text-anchor="middle">GF(2⁸) mod 0x11B</text>
 
-    <!-- Hill Anahtar Matrisi A Girişi -->
+    <!-- Hill Anahtar Matrisi A Girisi -->
     <rect x="524" y="332" width="116" height="28" rx="7" fill="#4C0519" stroke="#FB7185" stroke-width="1.5"/>
     <text x="582" y="350" fill="#FFE4E6" font-size="10.5" font-weight="800" text-anchor="middle">Matris A (4×4)</text>
     <line x1="582" y1="332" x2="582" y2="290" stroke="#FB7185" stroke-width="1.8" marker-end="url(#arrRose)"/>
 
-    <!-- Tur Döngüsü (r < R ise başa dön) -->
+    <!-- Tur Dongusu -->
     <circle cx="692" cy="262" r="4" fill="#38BDF8"/>
     <polyline points="692,262 692,306 238,306 238,268" fill="none" stroke="#38BDF8" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrSky)"/>
     <text x="465" y="301" fill="#7DD3FC" font-size="9.8" font-weight="800" text-anchor="middle">r &lt; {tur_sayisi} ise sonraki tura geri dön (r ← r + 1)</text>
 
-    <!-- Tur Çıkışı -> Son Beyazlatma XOR -->
-    <line class="flow-line" x1="654" y1="262" x2="760" y2="262" stroke="#38BDF8" stroke-width="2.2" marker-end="url(#arrSky)"/>
-
     <!-- Son Beyazlatma XOR -->
+    <line class="flow-line" x1="654" y1="262" x2="760" y2="262" stroke="#38BDF8" stroke-width="2.2" marker-end="url(#arrSky)"/>
     <circle cx="784" cy="262" r="18" fill="#083344" stroke="#22D3EE" stroke-width="2.2"/>
     <text x="784" y="268" fill="#FFFFFF" font-size="18" font-weight="800" text-anchor="middle">⊕</text>
     <line class="flow-line" x1="802" y1="262" x2="856" y2="262" stroke="#34D399" stroke-width="2.4" marker-end="url(#arrEm)"/>
 
-    <!-- Şifreli Blok C_i -->
+    <!-- Sifreli Blok -->
     <rect x="862" y="238" width="102" height="48" rx="10" fill="#064E3B" stroke="#34D399" stroke-width="2.2"/>
     <text x="913" y="259" fill="#FFFFFF" font-size="13.5" font-weight="800" text-anchor="middle" font-style="italic">Cᵢ</text>
     <text x="913" y="276" fill="#A7F3D0" font-size="9.5" font-weight="700" text-anchor="middle">Şifreli Blok (128b)</text>
 
-    <!-- CBC Geri Besleme Döngüsü: C_i -> IV / C_{i-1} -> CBC XOR -->
+    <!-- CBC Geri Besleme Dongusu -->
     <circle cx="828" cy="262" r="4" fill="#34D399"/>
     <polyline points="828,262 828,378 386,378" fill="none" stroke="#34D399" stroke-width="2" marker-end="url(#arrEm)"/>
     <rect x="246" y="360" width="134" height="32" rx="8" fill="#172554" stroke="#34D399" stroke-width="1.8"/>
@@ -1199,13 +1191,13 @@ def render_lfsr_native_section(sifreleyici: KMH128, bicim: str) -> None:
                 f'<span class="reg-hex" style="color:{txt_c};">{hx_byte}</span></div>'
             )
 
-    # Çapraz kaydırma okları (Masaüstünde her renkli kutunun 1 adım sola geçişini gösterir)
+    # Çapraz kaydırma okları
     arrow_cells: List[str] = ['<div style="color:#34D399;">⬇</div>']
     for i in range(15):
         bdr, _, _ = SHIFT_PALETTE[i]
         arrow_cells.append(f'<div style="color:{bdr};">↙</div>')
 
-    # 2. SONRAKİ YAZMAÇ: B1..B15 -> SHIFT_PALETTE[0..14] (üstteki B2..B16 ile birebir aynı renk!), B16 mor (yeni girer)
+    # 2. SONRAKİ YAZMAÇ: B1..B15 -> SHIFT_PALETTE[0..14], B16 mor (yeni girer)
     son_boxes_list: List[str] = []
     for i in range(16):
         hx_byte = son_hex[2 * i : 2 * i + 2]
@@ -1251,7 +1243,6 @@ def render_lfsr_native_section(sifreleyici: KMH128, bicim: str) -> None:
     </div>
     """)
 
-    # Alt alta 8-bit XOR + Doğrudan Tıklanabilir 4x4 K_r Matrisi yan yana
     col_xor, col_mat = st.columns([1.65, 1], gap="medium")
     with col_xor:
         render_vertical_xor_card(
@@ -1350,7 +1341,6 @@ def render_journey_native(
     hr = int(st.session_state["inspect_r"])
     hc = int(st.session_state["inspect_c"])
 
-    # Tur içindeyse 3 alt adım seçme butonları
     if 1 <= s_idx <= tur_sayisi:
         if yon == "enc":
             sub_adlar = [
@@ -1378,9 +1368,6 @@ def render_journey_native(
 
     render_html('<div class="click-hint">💡 Açık hesabını görmek için aşağıdaki matrislerde istediğin hücrenin üzerine doğrudan tıkla.</div>')
 
-    # =========================================================================
-    # ŞİFRELEME ADIMLARI
-    # =========================================================================
     if yon == "enc":
         s_iz = b_iz["sifreleme_izi"]
 
@@ -1508,7 +1495,6 @@ def render_journey_native(
                 H_ham = tv["hill_ham"]
                 H_out = tv["hill_sonrasi"]
 
-                # 1. Satır: A ⊗ S = Çarpım (A ⊗ S)
                 with st.container():
                     render_html('<div class="eq-strip-marker"></div>')
                     c1, op1, c2, op2, c3 = st.columns([1, 0.14, 1, 0.14, 1])
@@ -1557,7 +1543,6 @@ def render_journey_native(
                 </div>
                 """)
 
-                # 2. Satır: Transpoz (A⊗S) ᵀ➜ Tur Çıktısı
                 with st.container():
                     render_html('<div class="eq-strip-marker"></div>')
                     _, c1, op1, c2, _ = st.columns([0.35, 1, 0.22, 1, 0.35])
@@ -1615,9 +1600,6 @@ def render_journey_native(
             )
             st.success(f"✓ Blok {blok_no} şifrelemesi tamamlandı → Şifreli Hex: **{b_iz['sifreli_blok'].hex().upper()}**")
 
-    # =========================================================================
-    # ŞİFRE ÇÖZME ADIMLARI (SONDAN BAŞA)
-    # =========================================================================
     else:
         c_iz = b_iz["cozme_izi"]
 
@@ -1776,7 +1758,6 @@ def render_journey_native(
                 )
 
         else:
-            # Bitiş: CBC Tersi -> Doğrulama kutusu YALNIZCA burada görünür
             render_step_header(
                 "BİTİŞ · CBC GERİ ALMA",
                 f"Ters Tur 1 Çıktısı ⊕ {onc_cbc_ad} = Orijinal Blok P{blok_no}'",
@@ -2211,7 +2192,7 @@ elif aktif_sayfa == "adim":
 
             render_step_header(
                 "BÖLÜM B",
-                f"128-Bit Doğrusal Olmayan Filtreli LFSR (K₁ .. K_{tur_sayisi + 1})",
+                f"128-Bit Doğrusal Olmayan Filtreli LFSR (K₁ .. K{tur_sayisi + 1})",
                 "Her tur anahtarı 16 byte = 4×4 matris",
                 "#FBBF24",
                 "rgba(251,191,36,0.16)",
