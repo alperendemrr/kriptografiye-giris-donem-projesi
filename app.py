@@ -1,5 +1,6 @@
 import html
-import random
+import json
+import secrets
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -13,42 +14,71 @@ from hibrit_sifre import (
     KMH128,
     VARSAYILAN_HILL_4X4,
     Matris4x4,
-    cig_etkisi_testi,
+    cig_etkisi_blok_testi,
     gf_mul,
     hill_matris_analiz_gf,
     istatistiksel_testler,
+    rastgele_anahtar_uret,
+    rastgele_mds_matris_uret,
+    tur_cig_analizi,
 )
 
 st.set_page_config(
-    page_title="KMH-128 | Modern CBC Hibrit Kriptosistem",
+    page_title="KMH-128 | Hibrit CBC Kriptosistem Prototipi",
     page_icon="🔐",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
 # =============================================================================
+# ÖNBELLEKLİ MOTOR VE ANALİZ FONKSİYONLARI
+# =============================================================================
+
+@st.cache_resource(show_spinner=False)
+def motor_getir(
+    hill_tuple: Tuple[Tuple[int, ...], ...],
+    lfsr_hex: str,
+    tur_sayisi: int,
+) -> KMH128:
+    matris: Matris4x4 = [list(satir) for satir in hill_tuple]
+    return KMH128(matris, lfsr_hex, tur_sayisi=tur_sayisi)
+
+
+@st.cache_data(show_spinner=False)
+def tur_cig_egri_getir(
+    hill_tuple: Tuple[Tuple[int, ...], ...],
+    lfsr_hex: str,
+    maks_tur: int = 10,
+    deneme_sayisi: int = 64,
+) -> List[Dict[str, Any]]:
+    matris: Matris4x4 = [list(satir) for satir in hill_tuple]
+    return tur_cig_analizi(matris, lfsr_hex, maks_tur=maks_tur, deneme_sayisi=deneme_sayisi)
+
+
+# =============================================================================
 # OTURUM DURUMU VE TEK-TIK KONTROL FONKSİYONLARI
 # =============================================================================
 
 DEFAULT_LFSR_HEX = "A3F19C4E7B20D58614E9B3C2705A8D6F"
+SABIT_ORNEK_IV_HEX = "101112131415161718191A1B1C1D1E1F"
 
 # 128-bit LFSR kaydırmasında çapraz eşleşen 15 byte için yüksek kontrastlı renk paleti
 SHIFT_PALETTE: List[Tuple[str, str, str]] = [
-    ("#F87171", "rgba(248,113,113,0.16)", "#FECACA"),  # 0: Mercan
-    ("#FB923C", "rgba(251,146,60,0.16)", "#FED7AA"),   # 1: Turuncu
-    ("#FBBF24", "rgba(251,191,36,0.16)", "#FEF08A"),   # 2: Kehribar
-    ("#A3E635", "rgba(163,230,53,0.16)", "#D9F99D"),   # 3: Fıstık
-    ("#2DD4BF", "rgba(45,212,191,0.16)", "#99F6E4"),   # 4: Turkuaz
-    ("#38BDF8", "rgba(56,189,248,0.16)", "#BAE6FD"),   # 5: Gök Mavisi
-    ("#60A5FA", "rgba(96,165,250,0.16)", "#BFDBFE"),   # 6: Mavi
-    ("#818CF8", "rgba(129,140,248,0.16)", "#C7D2FE"),  # 7: İndigo
-    ("#E879F9", "rgba(232,121,249,0.16)", "#F5D0FE"),  # 8: Fuşya
-    ("#F472B6", "rgba(244,114,182,0.16)", "#FBCFE8"),  # 9: Pembe
-    ("#FB7185", "rgba(251,113,133,0.16)", "#FECDD3"),  # 10: Gül
-    ("#F59E0B", "rgba(245,158,11,0.16)", "#FDE68A"),   # 11: Altın
-    ("#4ADE80", "rgba(74,222,128,0.16)", "#BBF7D0"),   # 12: Nane
-    ("#22D3EE", "rgba(34,211,238,0.16)", "#A5F3FC"),   # 13: Camgöbeği
-    ("#C084FC", "rgba(192,132,252,0.16)", "#E9D5FF"),  # 14: Leylak
+    ("#F87171", "rgba(248,113,113,0.18)", "#FECACA"),
+    ("#FB923C", "rgba(251,146,60,0.18)", "#FED7AA"),
+    ("#FBBF24", "rgba(251,191,36,0.18)", "#FEF08A"),
+    ("#A3E635", "rgba(163,230,53,0.18)", "#D9F99D"),
+    ("#2DD4BF", "rgba(45,212,191,0.18)", "#99F6E4"),
+    ("#38BDF8", "rgba(56,189,248,0.18)", "#BAE6FD"),
+    ("#60A5FA", "rgba(96,165,250,0.18)", "#BFDBFE"),
+    ("#818CF8", "rgba(129,140,248,0.18)", "#C7D2FE"),
+    ("#E879F9", "rgba(232,121,249,0.18)", "#F5D0FE"),
+    ("#F472B6", "rgba(244,114,182,0.18)", "#FBCFE8"),
+    ("#FB7185", "rgba(251,113,133,0.18)", "#FECDD3"),
+    ("#F59E0B", "rgba(245,158,11,0.18)", "#FDE68A"),
+    ("#4ADE80", "rgba(74,222,128,0.18)", "#BBF7D0"),
+    ("#22D3EE", "rgba(34,211,238,0.18)", "#A5F3FC"),
+    ("#C084FC", "rgba(192,132,252,0.18)", "#E9D5FF"),
 ]
 
 DEFAULT_STATE: Dict[str, Any] = {
@@ -59,19 +89,31 @@ DEFAULT_STATE: Dict[str, Any] = {
     "key_rounds": 10,
     "enc_ct_out": "",
     "enc_iv_out": "",
+    "enc_mac_out": "",
+    "enc_cig_ort": 0.0,
+    "enc_cig_p": 0.0,
     "dec_ct_in": "",
     "dec_iv_in": "",
+    "dec_mac_in": "",
     "dec_lfsr_in": DEFAULT_LFSR_HEX,
     "dec_plain_out": "",
-    "son_cig": 0.0,
+    "dec_status": "",
+    "dec_msg": "",
     "lfsr_key_idx": 0,
     "lfsr_byte_idx": 0,
     "enc_stage_idx": 0,
     "enc_sub_idx": 0,
     "dec_stage_idx": 0,
     "dec_sub_idx": 0,
+    "enc_blk_sel": 1,
+    "dec_blk_sel": 1,
     "inspect_r": 0,
     "inspect_c": 0,
+    "trace_text_val": "Akdeniz Kripto!",
+    "trace_fmt_radio": "Hex (00–FF)",
+    "trace_iv_mode": "sabit",
+    "trace_rand_iv": secrets.token_hex(16).upper(),
+    "test_rapor": None,
 }
 
 for _r in range(4):
@@ -95,34 +137,39 @@ def asama_sec(asama_no: int) -> None:
     st.session_state["yukari_kaydir"] = True
 
 
+def trace_text_degisti() -> None:
+    st.session_state["trace_text_val"] = str(st.session_state.get("trace_text_widget", ""))
+
+
 def aes_matrisi_yukle() -> None:
     for r in range(4):
         for c in range(4):
             st.session_state[f"mat_{r}_{c}"] = str(VARSAYILAN_HILL_4X4[r][c])
 
 
-def rastgele_tersinir_matris_uret() -> None:
-    while True:
-        M: Matris4x4 = [[random.randint(1, 255) for _ in range(4)] for _ in range(4)]
-        if hill_matris_analiz_gf(M)["tersinir"]:
-            for r in range(4):
-                for c in range(4):
-                    st.session_state[f"mat_{r}_{c}"] = str(M[r][c])
-            break
+def rastgele_mds_yukle() -> None:
+    M = rastgele_mds_matris_uret()
+    for r in range(4):
+        for c in range(4):
+            st.session_state[f"mat_{r}_{c}"] = str(M[r][c])
 
 
-def rastgele_lfsr_uret() -> None:
-    while True:
-        val = random.getrandbits(128)
-        if val != 0:
-            hx = f"{val:032X}"
-            st.session_state["key_lfsr"] = hx
-            st.session_state["dec_lfsr_in"] = hx
-            break
+def rastgele_lfsr_yukle() -> None:
+    hx = rastgele_anahtar_uret()
+    st.session_state["key_lfsr"] = hx
+    st.session_state["dec_lfsr_in"] = hx
 
 
-def dogru_anahtari_yukle() -> None:
-    st.session_state["dec_lfsr_in"] = st.session_state["key_lfsr"]
+def dogru_degerleri_yukle() -> None:
+    st.session_state["dec_lfsr_in"] = str(st.session_state.get("key_lfsr", DEFAULT_LFSR_HEX)).strip().upper()
+    if st.session_state.get("enc_iv_out"):
+        st.session_state["dec_iv_in"] = st.session_state["enc_iv_out"]
+    if st.session_state.get("enc_ct_out"):
+        st.session_state["dec_ct_in"] = st.session_state["enc_ct_out"]
+    if st.session_state.get("enc_mac_out"):
+        st.session_state["dec_mac_in"] = st.session_state["enc_mac_out"]
+    st.session_state["dec_status"] = ""
+    st.session_state["dec_msg"] = ""
 
 
 def tek_bit_boz_anahtar() -> None:
@@ -133,24 +180,53 @@ def tek_bit_boz_anahtar() -> None:
             if bozuk_val == 0:
                 bozuk_val = 2
             st.session_state["dec_lfsr_in"] = f"{bozuk_val:032X}"
+            st.session_state["dec_status"] = ""
+            st.session_state["dec_msg"] = ""
         except ValueError:
             pass
+
+
+def tek_bit_boz_iv() -> None:
+    mevcut = str(st.session_state.get("dec_iv_in", "")).strip().upper()
+    if len(mevcut) == 32:
+        try:
+            bozuk_iv = int(mevcut, 16) ^ 1
+            st.session_state["dec_iv_in"] = f"{bozuk_iv:032X}"
+            st.session_state["dec_status"] = ""
+            st.session_state["dec_msg"] = ""
+        except ValueError:
+            pass
+
+
+def trace_iv_mod_sec(mod: str) -> None:
+    st.session_state["trace_iv_mode"] = mod
+
+
+def trace_yeni_iv_uret() -> None:
+    st.session_state["trace_rand_iv"] = secrets.token_hex(16).upper()
+    st.session_state["trace_iv_mode"] = "rastgele"
+
+
+def lfsr_anahtar_sec(k_idx: int) -> None:
+    st.session_state["lfsr_key_idx"] = k_idx
+    st.session_state["lfsr_byte_idx"] = 0
 
 
 def lfsr_hucre_sec(r: int, c: int) -> None:
     st.session_state["lfsr_byte_idx"] = r * 4 + c
 
 
-def lfsr_anahtar_degisti() -> None:
-    st.session_state["lfsr_byte_idx"] = 0
-
-
-def journey_asama_degisti(yon: str) -> None:
+def journey_asama_sec(yon: str, s_idx: int) -> None:
+    st.session_state[f"{yon}_stage_idx"] = s_idx
     st.session_state[f"{yon}_sub_idx"] = 0
 
 
 def journey_sub_sec(yon: str, sub_idx: int) -> None:
     st.session_state[f"{yon}_sub_idx"] = sub_idx
+
+
+def blok_sec(state_key: str, blok_no: int) -> None:
+    st.session_state[state_key] = blok_no
 
 
 def hucre_sec(r: int, c: int) -> None:
@@ -177,6 +253,11 @@ def hucrelerden_matris_oku() -> Tuple[Optional[Matris4x4], Optional[str]]:
     return matris, None
 
 
+def hex_grupla(hx: str) -> str:
+    """32 karakterlik Hex dizisini okunaklı olması için 2'şerli byte gruplarına ayırır."""
+    return " ".join(hx[i : i + 2] for i in range(0, len(hx), 2))
+
+
 def byte_etiketleri_olustur(metin: str, tamamlanmis: bytes) -> List[str]:
     etiketler: List[str] = []
     for ch in metin:
@@ -192,64 +273,29 @@ def byte_etiketleri_olustur(metin: str, tamamlanmis: bytes) -> List[str]:
     return etiketler
 
 
-def sayfa_araclari_calistir(yukari_git: bool) -> None:
-    """
-    1) Tüm açılır menülerin (selectbox) yazı alanını salt-okunur yapar (silme/yazma kapanır).
-    2) İstenirse sayfayı en yukarı kaydırır.
-    """
+def sayfayi_yukari_kaydir() -> None:
+    """Aşama veya sekme değiştiğinde ana sayfayı doğrudan en tepeye alır."""
     nonce = time.time_ns()
-    scroll_flag = "true" if yukari_git else "false"
     components.html(
-        f"""<!-- ui-helper-{nonce} -->
+        f"""<!-- scroll-{nonce} -->
         <script>
-        (function() {{
+        function goTop() {{
             try {{
                 const doc = window.parent.document;
-
-                function lockSelects() {{
-                    const inputs = doc.querySelectorAll('div[data-baseweb="select"] input');
-                    inputs.forEach(function(inp) {{
-                        inp.setAttribute('readonly', 'readonly');
-                        inp.setAttribute('inputmode', 'none');
-                        if (!inp.dataset.kmhLocked) {{
-                            inp.dataset.kmhLocked = '1';
-                            inp.addEventListener('keydown', function(e) {{
-                                if (e.key === 'Backspace' || e.key === 'Delete' || (e.key.length === 1 && !e.ctrlKey && !e.metaKey)) {{
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                }}
-                            }}, true);
-                        }}
-                    }});
-                }}
-
-                lockSelects();
-                setTimeout(lockSelects, 80);
-                setTimeout(lockSelects, 250);
-
-                if (!window.parent.__kmhSelectObs && typeof MutationObserver !== 'undefined') {{
-                    window.parent.__kmhSelectObs = new MutationObserver(lockSelects);
-                    window.parent.__kmhSelectObs.observe(doc.body, {{ childList: true, subtree: true }});
-                }}
-
-                if ({scroll_flag}) {{
-                    function goTop() {{
-                        const targets = [
-                            doc.querySelector('[data-testid="stAppViewContainer"]'),
-                            doc.querySelector('[data-testid="stMain"]'),
-                            doc.querySelector('section.main'),
-                            doc.documentElement,
-                            doc.body
-                        ];
-                        targets.forEach(function(el) {{ if (el) el.scrollTop = 0; }});
-                        window.parent.scrollTo({{ top: 0, behavior: 'instant' }});
-                    }}
-                    goTop();
-                    setTimeout(goTop, 60);
-                    setTimeout(goTop, 180);
-                }}
+                const targets = [
+                    doc.querySelector('[data-testid="stAppViewContainer"]'),
+                    doc.querySelector('[data-testid="stMain"]'),
+                    doc.querySelector('section.main'),
+                    doc.documentElement,
+                    doc.body
+                ];
+                targets.forEach(el => {{ if (el) el.scrollTop = 0; }});
+                window.parent.scrollTo({{ top: 0, behavior: 'instant' }});
             }} catch (e) {{}}
-        }})();
+        }}
+        goTop();
+        setTimeout(goTop, 60);
+        setTimeout(goTop, 180);
         </script>
         """,
         height=0,
@@ -257,7 +303,7 @@ def sayfa_araclari_calistir(yukari_git: bool) -> None:
 
 
 # =============================================================================
-# ÖZEL CSS — YÜKSEK KONTRASTLI HÜCRELER, SABİT SEÇİM KUTULARI, SIFIR BOŞLUK
+# ÖZEL CSS — BAŞLIK ÇAKIŞMASIZ, KLAVYESİZ BUTON SEÇİCİLER, YÜKSEK KONTRAST
 # =============================================================================
 
 CUSTOM_CSS = """
@@ -317,23 +363,12 @@ h1, h2, h3, h4, h5 {
     border-right: 1px solid rgba(56, 189, 248, 0.22) !important;
 }
 
-/* Açılır menü yazısı sabit görünsün (imleç ve metin seçimi kapalı) */
-div[data-baseweb="select"],
-div[data-baseweb="select"] > div {
-    cursor: pointer !important;
-}
-
-div[data-baseweb="select"] input {
-    caret-color: transparent !important;
-    cursor: pointer !important;
-    user-select: none !important;
-}
-
-/* Gizli işaretçiler ve 0px yardımcı iframe boşluk bırakmasın */
+/* Gizli işaretçiler ve 0px scroll iframe boşluk bırakmasın */
 [data-testid="stElementContainer"]:has(iframe[height="0"]),
 [data-testid="stElementContainer"]:has(.mat-bracket-marker),
 [data-testid="stElementContainer"]:has(.cmat-marker),
-[data-testid="stElementContainer"]:has(.eq-strip-marker) {
+[data-testid="stElementContainer"]:has(.eq-strip-marker),
+[data-testid="stElementContainer"]:has(.chip-bar-marker) {
     height: 0 !important;
     min-height: 0 !important;
     margin: 0 !important;
@@ -341,6 +376,58 @@ div[data-baseweb="select"] input {
     overflow: hidden !important;
     opacity: 0 !important;
     pointer-events: none !important;
+}
+
+/* Streamlit varsayılan negatif Markdown boşluğunu (çakışmayı) kapat */
+[data-testid="stMarkdownContainer"]:has(.chip-bar-title),
+[data-testid="stMarkdownContainer"]:has(.cmat-hdr),
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .chip-bar-marker) [data-testid="stMarkdownContainer"],
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-marker) [data-testid="stMarkdownContainer"] {
+    margin-bottom: 0 !important;
+}
+
+/* Klavye Açmayan Sabit Buton Seçici Şeridi (Tur / Anahtar / Blok) */
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .chip-bar-marker) {
+    background: rgba(8, 14, 27, 0.88);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    border-radius: 14px;
+    padding: 12px 14px 13px 14px;
+    gap: 8px !important;
+    margin-bottom: 10px;
+}
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .chip-bar-marker) [data-testid="stHorizontalBlock"] {
+    display: grid !important;
+    grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)) !important;
+    gap: 6px !important;
+}
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .chip-bar-marker) [data-testid="stColumn"] {
+    width: 100% !important;
+    min-width: 0 !important;
+    flex: unset !important;
+}
+
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .chip-bar-marker) .stButton > button {
+    width: 100% !important;
+    min-height: 36px !important;
+    padding: 5px 6px !important;
+    border-radius: 9px !important;
+    font-family: 'JetBrains Mono', monospace !important;
+    font-size: 0.82rem !important;
+    font-weight: 800 !important;
+}
+
+.chip-bar-title {
+    display: block;
+    font-size: 0.82rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    color: #93C5FD;
+    text-transform: uppercase;
+    line-height: 1.45;
+    padding: 2px 0 6px 0;
+    margin: 0;
 }
 
 /* Sol Menüde Gerçek 4x4 Matris Giriş Çerçevesi */
@@ -401,8 +488,8 @@ div[data-baseweb="select"] input {
     border: 1px solid rgba(148, 163, 184, 0.28);
     border-top: 3.5px solid #22D3EE;
     border-radius: 14px;
-    padding: 10px 12px 12px 12px;
-    gap: 5px !important;
+    padding: 12px 12px 13px 12px;
+    gap: 6px !important;
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
 }
 
@@ -471,7 +558,7 @@ div[data-baseweb="select"] input {
     transform: translateY(-1px);
 }
 
-/* Aktif tıklanan hücre vurgusu: Yüksek kontrastlı koyu okyanus + net beyaz yazı + parlak kenarlık */
+/* Aktif tıklanan hücre vurgusu */
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .cmat-marker) .stButton > button[kind="primary"] {
     background: linear-gradient(145deg, #0C4A6E 0%, #0E7490 100%) !important;
     color: #FFFFFF !important;
@@ -500,8 +587,10 @@ div[data-baseweb="select"] input {
 }
 
 .cmat-hdr {
+    display: block;
     text-align: center;
-    margin-bottom: 4px;
+    padding: 0 0 6px 0;
+    margin: 0;
 }
 
 .eq-op-mid {
@@ -520,7 +609,7 @@ div[data-baseweb="select"] input {
     margin: 4px 0 6px 2px;
 }
 
-.stTextInput input, .stTextArea textarea, div[data-baseweb="select"] > div {
+.stTextInput input, .stTextArea textarea {
     background-color: #091122 !important;
     color: #FFFFFF !important;
     border: 1.5px solid rgba(56, 189, 248, 0.34) !important;
@@ -534,7 +623,7 @@ div[data-baseweb="select"] input {
     box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.22) !important;
 }
 
-.stButton > button {
+.stButton > button, .stDownloadButton > button {
     border-radius: 12px !important;
     font-weight: 700 !important;
     font-size: 0.9rem !important;
@@ -555,13 +644,13 @@ div[data-baseweb="select"] input {
     border-color: #A5F3FC !important;
 }
 
-.stButton > button[kind="secondary"] {
+.stButton > button[kind="secondary"], .stDownloadButton > button {
     background: linear-gradient(145deg, #15223B 0%, #0E172A 100%) !important;
     color: #E2E8F0 !important;
     border: 1.5px solid rgba(148, 163, 184, 0.3) !important;
 }
 
-.stButton > button[kind="secondary"]:hover {
+.stButton > button[kind="secondary"]:hover, .stDownloadButton > button:hover {
     transform: translateY(-2px);
     background: linear-gradient(145deg, #1E3258 0%, #142340 100%) !important;
     border-color: #38BDF8 !important;
@@ -584,7 +673,7 @@ div[data-baseweb="select"] input {
 [data-testid="stMetricValue"] {
     color: #FFFFFF !important;
     font-family: 'JetBrains Mono', monospace !important;
-    font-size: 1.7rem !important;
+    font-size: 1.65rem !important;
     font-weight: 800 !important;
 }
 
@@ -619,6 +708,7 @@ div[data-baseweb="select"] input {
 .pill-amber { background: rgba(251, 191, 36, 0.16); color: #FEF08A; border: 1px solid rgba(251, 191, 36, 0.45); }
 .pill-indigo { background: rgba(129, 140, 248, 0.2); color: #E0E7FF; border: 1px solid rgba(129, 140, 248, 0.5); }
 .pill-emerald { background: rgba(52, 211, 153, 0.16); color: #A7F3D0; border: 1px solid rgba(52, 211, 153, 0.45); }
+.pill-rose { background: rgba(244, 63, 94, 0.18); color: #FECDD3; border: 1px solid rgba(251, 113, 133, 0.5); }
 
 .nav-bar-label {
     font-size: 0.78rem; font-weight: 800; letter-spacing: 0.12em;
@@ -680,8 +770,21 @@ div[data-baseweb="select"] input {
     border-radius: 11px; font-size: 0.84rem; font-weight: 700; margin-top: 8px;
 }
 .status-ok { background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(52, 211, 153, 0.45); color: #A7F3D0; }
+.status-warn { background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(251, 191, 36, 0.55); color: #FEF08A; }
 .status-err { background: rgba(244, 63, 94, 0.15); border: 1px solid rgba(251, 113, 133, 0.5); color: #FECDD3; }
 .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; animation: statusDot 1.6s ease-in-out infinite; }
+
+.sb-iv-chip {
+    background: rgba(6, 12, 24, 0.85);
+    border: 1px solid rgba(251, 191, 36, 0.35);
+    border-radius: 9px;
+    padding: 7px 9px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+    color: #FEF08A;
+    word-break: break-all;
+    margin: 6px 0 8px 0;
+}
 
 .glass-card {
     background: rgba(14, 23, 41, 0.94); border: 1px solid var(--border-soft);
@@ -695,9 +798,96 @@ div[data-baseweb="select"] input {
     color: #F1F5F9; line-height: 1.7;
 }
 
+.warn-callout {
+    background: rgba(245, 158, 11, 0.12);
+    border-left: 4px solid #FBBF24; border-radius: 0 12px 12px 0;
+    padding: 11px 15px; margin: 8px 0 12px 0; font-size: 0.88rem;
+    color: #FEF3C7; line-height: 1.6;
+}
+
 .mono {
     font-family: 'JetBrains Mono', monospace; color: #67E8F9; font-weight: 700;
     background: rgba(8, 51, 68, 0.58); padding: 2px 7px; border-radius: 6px;
+}
+
+/* LFSR Tohum -> SHA-256 -> Isınma Yolculuk Kartı */
+.seed-flow-card {
+    background: rgba(9, 15, 29, 0.94);
+    border: 1px solid rgba(251, 191, 36, 0.34);
+    border-radius: 15px;
+    padding: 13px 16px;
+    margin: 8px 0 12px 0;
+}
+
+.seed-flow-hdr {
+    font-size: 0.85rem;
+    font-weight: 800;
+    color: #FEF08A;
+    margin-bottom: 10px;
+}
+
+.seed-flow-grid {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr auto 1fr;
+    align-items: center;
+    gap: 10px;
+}
+
+@media (max-width: 900px) {
+    .seed-flow-grid {
+        grid-template-columns: 1fr;
+    }
+    .seed-arrow {
+        transform: rotate(90deg);
+        margin: -2px 0;
+    }
+}
+
+.seed-box {
+    background: rgba(15, 23, 42, 0.92);
+    border: 1.5px solid var(--sc, #38BDF8);
+    border-radius: 11px;
+    padding: 9px 11px;
+}
+
+.seed-lbl {
+    font-size: 0.74rem;
+    font-weight: 800;
+    color: var(--sc, #38BDF8);
+    text-transform: uppercase;
+    margin-bottom: 4px;
+}
+
+.seed-hex {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.77rem;
+    font-weight: 700;
+    color: #FFFFFF;
+    word-spacing: 2px;
+    line-height: 1.45;
+}
+
+.seed-desc {
+    font-size: 0.74rem;
+    color: #CBD5E1;
+    margin-top: 4px;
+}
+
+.seed-arrow {
+    text-align: center;
+    font-size: 1.25rem;
+    font-weight: 800;
+    color: #FBBF24;
+    font-family: 'JetBrains Mono', monospace;
+}
+
+.seed-offset-note {
+    margin-top: 9px;
+    padding-top: 8px;
+    border-top: 1px dashed rgba(148, 163, 184, 0.24);
+    font-size: 0.8rem;
+    color: #BAE6FD;
+    font-family: 'JetBrains Mono', monospace;
 }
 
 .flow-line { stroke-dasharray: 8 6; animation: flowDash 1.1s linear infinite; }
@@ -727,10 +917,10 @@ div[data-baseweb="select"] input {
     display: inline-block; font-size: 0.72rem; font-weight: 800;
     color: var(--mat-accent, #22D3EE); background: rgba(15, 23, 42, 0.88);
     border: 1px solid var(--mat-accent, #22D3EE); border-radius: 999px;
-    padding: 2px 10px; margin-bottom: 5px;
+    padding: 2px 10px; margin-bottom: 6px;
 }
 
-.mat-title { font-size: 0.9rem; font-weight: 800; color: #F8FAFC; margin-bottom: 6px; }
+.mat-title { font-size: 0.9rem; font-weight: 800; color: #F8FAFC; margin-bottom: 4px; line-height: 1.35; }
 
 .mat4-grid {
     display: inline-grid; grid-template-columns: repeat(4, 46px); gap: 5px;
@@ -786,61 +976,9 @@ div[data-baseweb="select"] input {
     margin: 2px 0;
 }
 
-/* LFSR Çapraz Renk Eşleşmeli Yazmaç Şeridi */
-.lfsr-card {
-    background: rgba(8, 14, 27, 0.92); border: 1px solid rgba(56, 189, 248, 0.3);
-    border-radius: 16px; padding: 16px 18px; margin: 10px 0;
-}
-
-.lfsr-stage-lbl {
-    font-size: 0.8rem; font-weight: 800; letter-spacing: 0.04em;
-    color: #93C5FD; margin-bottom: 7px; text-transform: uppercase;
-}
-
-.reg-strip {
-    display: grid; grid-template-columns: repeat(16, minmax(0, 1fr));
-    gap: 5px; margin-bottom: 6px;
-}
-
-.diag-arrows {
-    display: grid; grid-template-columns: repeat(16, minmax(0, 1fr));
-    gap: 5px; margin: 2px 0 8px 0; text-align: center;
-    font-family: 'JetBrains Mono', monospace; font-size: 1rem; font-weight: 800;
-}
-
-@media (max-width: 960px) {
-    .reg-strip { grid-template-columns: repeat(8, minmax(0, 1fr)); }
-    .diag-arrows { display: none; }
-}
-@media (max-width: 520px) {
-    .reg-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-}
-
-.reg-box {
-    border-radius: 8px; padding: 6px 2px; text-align: center;
-    font-family: 'JetBrains Mono', monospace;
-}
-.reg-box-out {
-    background: rgba(16, 185, 129, 0.28); border: 2px dashed #10B981;
-    box-shadow: 0 0 12px rgba(16, 185, 129, 0.4);
-}
-.reg-box-new {
-    background: rgba(168, 85, 247, 0.28); border: 2px dashed #C084FC;
-    box-shadow: 0 0 12px rgba(168, 85, 247, 0.42);
-}
-.reg-idx { display: block; font-size: 0.62rem; color: #CBD5E1; font-weight: 700; margin-bottom: 2px; }
-.reg-hex { font-size: 0.88rem; font-weight: 800; }
-
-.shift-note {
-    text-align: center; background: rgba(251, 191, 36, 0.11);
-    border: 1px dashed rgba(251, 191, 36, 0.45); color: #FEF08A;
-    border-radius: 10px; padding: 7px 12px; margin: 6px 0 10px 0;
-    font-size: 0.83rem; font-weight: 700;
-}
-
 .filter-cards {
     display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 10px; margin-top: 12px;
+    gap: 10px; margin: 4px 0 12px 0;
 }
 
 .fstep {
@@ -910,6 +1048,33 @@ render_html(CUSTOM_CSS)
 # GÖRSEL BİLEŞENLER
 # =============================================================================
 
+def render_chip_selector(
+    baslik: str,
+    secenekler: List[Tuple[str, Any]],
+    secili_deger: Any,
+    on_select: Callable[..., None],
+    key_prefix: str,
+    extra_args: Tuple[Any, ...] = (),
+    per_row: int = 6,
+) -> None:
+    """Açılır menü yerine klavye açmayan ve yazı silinemeyen sabit buton şeridi."""
+    with st.container():
+        render_html('<div class="chip-bar-marker"></div>')
+        render_html(f'<div class="chip-bar-title">{baslik}</div>')
+        for start in range(0, len(secenekler), per_row):
+            grup = secenekler[start : start + per_row]
+            cols = st.columns(len(grup), gap="small")
+            for idx_in_row, (etiket, deger) in enumerate(grup):
+                cols[idx_in_row].button(
+                    etiket,
+                    key=f"chip_{key_prefix}_{start + idx_in_row}",
+                    type="primary" if deger == secili_deger else "secondary",
+                    width="stretch",
+                    on_click=on_select,
+                    args=(*extra_args, deger),
+                )
+
+
 def render_step_header(rozet: str, baslik: str, alt_bilgi: str, renk: str, bg_rgba: str) -> None:
     render_html(f"""
     <div class="step-frame-header" style="--step-color:{renk};--step-bg:{bg_rgba};">
@@ -972,7 +1137,7 @@ def render_clickable_mat4_card(
                     txt,
                     key=f"cmat_{card_key}_{r}_{c}",
                     type="primary" if is_hi else "secondary",
-                    use_container_width=True,
+                    width="stretch",
                     on_click=on_click_fn,
                     args=(target_r, target_c),
                 )
@@ -1046,14 +1211,15 @@ def render_vertical_xor_card(
 
 
 def render_full_system_schematic(tur_sayisi: int) -> None:
-    """
-    Sadeleştirilmiş KMH-128 Tam Sistem Mimarisi (Kr altındaki kesikli çerçeve kaldırıldı).
-    """
+    """Sadeleştirilmiş KMH-128 Tam Sistem Mimarisi."""
     svg = f"""
     <div class="glass-card" style="padding:16px 18px 14px 18px;">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
     <span style="font-size:1.02rem;font-weight:800;color:#FFFFFF;">📐 KMH-128 Tam Sistem Mimarisi (Anahtar Üreteci + CBC + {tur_sayisi} Tur)</span>
-    <span class="pill pill-cyan">Şifre Çözme: Ters Sıra · A⁻¹ · InvSBox</span>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;">
+    <span class="pill pill-emerald">Bütünlük: Encrypt-then-MAC (HMAC-SHA256)</span>
+    <span class="pill pill-cyan">Çözme: HMAC Doğrula → Ters Sıra · A⁻¹ · InvSBox</span>
+    </div>
     </div>
     <svg viewBox="0 0 980 400" width="100%" xmlns="http://www.w3.org/2000/svg" style="font-family:'Plus Jakarta Sans',sans-serif;">
     <defs>
@@ -1074,26 +1240,21 @@ def render_full_system_schematic(tur_sayisi: int) -> None:
     </marker>
     </defs>
 
-    <!-- UST BOLUM: 128-BIT FILTRELI LFSR ANAHTAR URETECI -->
     <rect x="20" y="10" width="520" height="174" rx="14" fill="#0B1325" stroke="#FBBF24" stroke-dasharray="6 4" stroke-width="1.4" stroke-opacity="0.72"/>
-    <text x="280" y="30" fill="#FEF08A" font-size="11.5" font-weight="800" text-anchor="middle" letter-spacing="0.5">ANAHTAR ÜRETECİ: 128-BİT DOĞRUSAL OLMAYAN FİLTRELİ LFSR</text>
+    <text x="280" y="30" fill="#FEF08A" font-size="11.5" font-weight="800" text-anchor="middle" letter-spacing="0.5">ANAHTAR ÜRETECİ: SHA-256 YOĞURMALI 128-BİT FİLTRELİ LFSR</text>
 
-    <!-- Baslangic Anahtari -->
     <rect x="396" y="45" width="124" height="38" rx="9" fill="#2E1065" stroke="#A78BFA" stroke-width="1.6"/>
-    <text x="458" y="62" fill="#FFFFFF" font-size="11.5" font-weight="800" text-anchor="middle">σ₀ (128-bit)</text>
-    <text x="458" y="76" fill="#DDD6FE" font-size="9.5" font-weight="600" text-anchor="middle">Başlangıç Anahtarı</text>
+    <text x="458" y="62" fill="#FFFFFF" font-size="11.5" font-weight="800" text-anchor="middle">σ₀ → SHA-256</text>
+    <text x="458" y="76" fill="#DDD6FE" font-size="9.5" font-weight="600" text-anchor="middle">128-bit Tohum</text>
     <line x1="396" y1="64" x2="346" y2="64" stroke="#A78BFA" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arrInd)"/>
 
-    <!-- Durum Yazmaci Kutusu -->
     <rect x="224" y="42" width="116" height="44" rx="8" fill="#172554" stroke="#FBBF24" stroke-width="2"/>
     <text x="282" y="63" fill="#FFFFFF" font-size="15" font-weight="800" text-anchor="middle" font-style="italic">σᵣ</text>
     <text x="282" y="79" fill="#BAE6FD" font-size="9.5" font-weight="700" text-anchor="middle">128-bit (B₁..B₁₆)</text>
 
-    <!-- Dikey hat -->
     <line x1="282" y1="86" x2="282" y2="127" stroke="#FBBF24" stroke-width="2" marker-end="url(#arrAmb)"/>
     <circle cx="282" cy="105" r="4" fill="#FBBF24"/>
 
-    <!-- Geri besleme kolu -->
     <line x1="282" y1="105" x2="170" y2="105" stroke="#FBBF24" stroke-width="2" marker-end="url(#arrAmb)"/>
     <circle cx="146" cy="105" r="20" fill="#1E1B4B" stroke="#FBBF24" stroke-width="2"/>
     <text x="146" y="110" fill="#FEF08A" font-size="14" font-weight="800" text-anchor="middle" font-style="italic">fₛ</text>
@@ -1102,74 +1263,60 @@ def render_full_system_schematic(tur_sayisi: int) -> None:
     <polyline points="146,85 146,64 218,64" fill="none" stroke="#FBBF24" stroke-width="2" marker-end="url(#arrAmb)"/>
     <text x="176" y="56" fill="#FEF08A" font-size="12" font-weight="800" text-anchor="middle" font-style="italic">σᵣ₊₁</text>
 
-    <!-- Dogrusal Olmayan Filtre Dairesi -->
     <circle cx="282" cy="150" r="20" fill="#1E1B4B" stroke="#A78BFA" stroke-width="2"/>
     <text x="282" y="155" fill="#FFFFFF" font-size="15" font-weight="800" text-anchor="middle" font-style="italic">f</text>
     <text x="196" y="173" fill="#DDD6FE" font-size="9.5" font-weight="700" text-anchor="middle">SBox(B₁) ⊕ SBox(B₁₆)</text>
 
-    <!-- Tur Anahtari Hatti -->
     <line class="flow-line" x1="282" y1="170" x2="282" y2="236" stroke="#A78BFA" stroke-width="2.2" marker-end="url(#arrInd)"/>
     <rect x="290" y="190" width="76" height="20" rx="5" fill="#1E1B4B" stroke="#A78BFA" stroke-width="1"/>
     <text x="328" y="204" fill="#E0E7FF" font-size="10.5" font-weight="800" text-anchor="middle">Kᵣ (4×4)</text>
 
-    <!-- Son Beyazlatma Anahtar Hatti -->
     <polyline class="flow-line" points="302,150 784,150 784,236" fill="none" stroke="#A78BFA" stroke-width="2.2" marker-end="url(#arrInd)"/>
     <rect x="646" y="138" width="114" height="22" rx="6" fill="#1E1B4B" stroke="#A78BFA" stroke-width="1"/>
     <text x="703" y="153" fill="#E0E7FF" font-size="10.5" font-weight="800" text-anchor="middle">Son Anahtar K{tur_sayisi + 1}</text>
 
-    <!-- ALT BOLUM: CBC ZINCIRLEME VE R TURLU SIFRELEME -->
     <rect x="20" y="238" width="98" height="48" rx="10" fill="#0F172A" stroke="#38BDF8" stroke-width="2"/>
     <text x="69" y="259" fill="#FFFFFF" font-size="13.5" font-weight="800" text-anchor="middle" font-style="italic">Pᵢ</text>
     <text x="69" y="276" fill="#BAE6FD" font-size="9.5" font-weight="700" text-anchor="middle">Açık Blok (128b)</text>
     <line class="flow-line" x1="118" y1="262" x2="146" y2="262" stroke="#38BDF8" stroke-width="2.2" marker-end="url(#arrSky)"/>
 
-    <!-- CBC XOR Dairesi -->
     <circle cx="168" cy="262" r="18" fill="#172554" stroke="#38BDF8" stroke-width="2"/>
     <text x="168" y="268" fill="#FFFFFF" font-size="18" font-weight="800" text-anchor="middle">⊕</text>
     <text x="168" y="236" fill="#7DD3FC" font-size="9.5" font-weight="800" text-anchor="middle">CBC</text>
     <line class="flow-line" x1="186" y1="262" x2="258" y2="262" stroke="#38BDF8" stroke-width="2.2" marker-end="url(#arrSky)"/>
 
-    <!-- Tur Basligi (Dis kesikli cerceve olmadan temiz gorunum) -->
     <text x="502" y="226" fill="#67E8F9" font-size="11.5" font-weight="800" text-anchor="middle" letter-spacing="0.4">TEKRARLANAN ŞİFRELEME TURU (r = 1 .. {tur_sayisi})</text>
 
-    <!-- 1. Tur Anahtari XOR -->
     <circle cx="282" cy="262" r="18" fill="#2E1065" stroke="#A78BFA" stroke-width="2"/>
     <text x="282" y="268" fill="#FFFFFF" font-size="18" font-weight="800" text-anchor="middle">⊕</text>
     <line class="flow-line" x1="300" y1="262" x2="342" y2="262" stroke="#38BDF8" stroke-width="2.2" marker-end="url(#arrSky)"/>
 
-    <!-- 2. AES S-Kutusu -->
     <rect x="348" y="240" width="114" height="44" rx="9" fill="#064E3B" stroke="#34D399" stroke-width="2"/>
     <text x="405" y="260" fill="#FFFFFF" font-size="12.5" font-weight="800" text-anchor="middle">AES S-Kutusu</text>
     <text x="405" y="275" fill="#A7F3D0" font-size="9.5" font-weight="600" text-anchor="middle">Karıştırma (S)</text>
     <line class="flow-line" x1="462" y1="262" x2="504" y2="262" stroke="#38BDF8" stroke-width="2.2" marker-end="url(#arrSky)"/>
 
-    <!-- 3. GF(2^8) Hill + Transpoz -->
     <rect x="510" y="240" width="144" height="44" rx="9" fill="#4C0519" stroke="#FB7185" stroke-width="2"/>
     <text x="582" y="260" fill="#FFFFFF" font-size="12.5" font-weight="800" text-anchor="middle">Hill (A ⊗ S)ᵀ</text>
     <text x="582" y="275" fill="#FECDD3" font-size="9.5" font-weight="600" text-anchor="middle">GF(2⁸) mod 0x11B</text>
 
-    <!-- Hill Anahtar Matrisi A Girisi -->
     <rect x="524" y="332" width="116" height="28" rx="7" fill="#4C0519" stroke="#FB7185" stroke-width="1.5"/>
-    <text x="582" y="350" fill="#FFE4E6" font-size="10.5" font-weight="800" text-anchor="middle">Matris A (4×4)</text>
+    <text x="582" y="350" fill="#FFE4E6" font-size="10.5" font-weight="800" text-anchor="middle">MDS Matris A</text>
     <line x1="582" y1="332" x2="582" y2="290" stroke="#FB7185" stroke-width="1.8" marker-end="url(#arrRose)"/>
 
-    <!-- Tur Dongusu -->
     <circle cx="692" cy="262" r="4" fill="#38BDF8"/>
     <polyline points="692,262 692,306 238,306 238,268" fill="none" stroke="#38BDF8" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrSky)"/>
     <text x="465" y="301" fill="#7DD3FC" font-size="9.8" font-weight="800" text-anchor="middle">r &lt; {tur_sayisi} ise sonraki tura geri dön (r ← r + 1)</text>
 
-    <!-- Son Beyazlatma XOR -->
     <line class="flow-line" x1="654" y1="262" x2="760" y2="262" stroke="#38BDF8" stroke-width="2.2" marker-end="url(#arrSky)"/>
     <circle cx="784" cy="262" r="18" fill="#083344" stroke="#22D3EE" stroke-width="2.2"/>
     <text x="784" y="268" fill="#FFFFFF" font-size="18" font-weight="800" text-anchor="middle">⊕</text>
     <line class="flow-line" x1="802" y1="262" x2="856" y2="262" stroke="#34D399" stroke-width="2.4" marker-end="url(#arrEm)"/>
 
-    <!-- Sifreli Blok -->
     <rect x="862" y="238" width="102" height="48" rx="10" fill="#064E3B" stroke="#34D399" stroke-width="2.2"/>
     <text x="913" y="259" fill="#FFFFFF" font-size="13.5" font-weight="800" text-anchor="middle" font-style="italic">Cᵢ</text>
-    <text x="913" y="276" fill="#A7F3D0" font-size="9.5" font-weight="700" text-anchor="middle">Şifreli Blok (128b)</text>
+    <text x="913" y="276" fill="#A7F3D0" font-size="9.5" font-weight="700" text-anchor="middle">Şifreli + HMAC</text>
 
-    <!-- CBC Geri Besleme Dongusu -->
     <circle cx="828" cy="262" r="4" fill="#34D399"/>
     <polyline points="828,262 828,378 386,378" fill="none" stroke="#34D399" stroke-width="2" marker-end="url(#arrEm)"/>
     <rect x="246" y="360" width="134" height="32" rx="8" fill="#172554" stroke="#34D399" stroke-width="1.8"/>
@@ -1178,48 +1325,661 @@ def render_full_system_schematic(tur_sayisi: int) -> None:
     </svg>
 
     <div class="arch-legend">
-    <div class="arch-leg-item"><b style="color:#FEF08A;">σ₀, σᵣ, fₛ:</b> 128-bit LFSR anahtarı, iç durumu ve ilkel polinom geri beslemesi</div>
+    <div class="arch-leg-item"><b style="color:#FEF08A;">σ₀ → SHA-256 → σᵣ:</b> Seyrek anahtarlara karşı yoğrulmuş 128-bit LFSR başlangıç durumu</div>
     <div class="arch-leg-item"><b style="color:#DDD6FE;">f → Kᵣ:</b> Doğrusal olmayan S-Kutusu filtresiyle üretilen 4×4 tur anahtarları</div>
-    <div class="arch-leg-item"><b style="color:#6EE7B7;">IV / Cᵢ₋₁:</b> Her şifreli bloğu bir sonraki açık bloğa bağlayan CBC geri beslemesi</div>
-    <div class="arch-leg-item"><b style="color:#FDA4AF;">S ve (A⊗S)ᵀ:</b> AES S-Kutusu karıştırması ve GF(2⁸) üzerinde 4×4 Hill yayılması</div>
+    <div class="arch-leg-item"><b style="color:#6EE7B7;">CBC + HMAC-SHA256:</b> Şifreli blok zincirlemesi ve Encrypt-then-MAC bütünlük etiketi</div>
+    <div class="arch-leg-item"><b style="color:#FDA4AF;">S ve (A⊗S)ᵀ:</b> AES S-Kutusu karıştırması ve GF(2⁸) üzerinde MDS Hill yayılması</div>
     </div>
     </div>
     """
     render_html(svg)
 
 
+def render_lfsr_animated_diagram(
+    onc_hex: str,
+    son_hex: str,
+    ham_b: int,
+    sag_b: int,
+    k_ad: str,
+    r_pos: int,
+    c_pos: int,
+) -> None:
+    """
+    Klasik LFSR geri besleme şeması formatında sabit başlıklı (kayma yapmayan)
+    animasyonlu 128-bit (B1..B16) kaydırma yazmacı bileşeni.
+    """
+    durum = int(onc_hex, 16)
+    mask128 = (1 << 128) - 1
+    adimlar: List[Dict[str, Any]] = [{
+        "step": 0,
+        "hex": f"{durum:032X}",
+        "x1": (durum >> 127) & 1,
+        "x3": (durum >> 125) & 1,
+        "x28": (durum >> 100) & 1,
+        "x30": (durum >> 98) & 1,
+        "fb": ((durum >> 127) ^ (durum >> 125) ^ (durum >> 100) ^ (durum >> 98)) & 1,
+        "out_bits": "",
+        "in_bits": "",
+    }]
+    out_bits = ""
+    in_bits = ""
+    for step in range(1, 9):
+        x1 = (durum >> 127) & 1
+        x3 = (durum >> 125) & 1
+        x28 = (durum >> 100) & 1
+        x30 = (durum >> 98) & 1
+        fb = x1 ^ x3 ^ x28 ^ x30
+        durum = ((durum << 1) & mask128) | fb
+        out_bits += str(x1)
+        in_bits += str(fb)
+        adimlar.append({
+            "step": step,
+            "hex": f"{durum:032X}",
+            "x1": x1,
+            "x3": x3,
+            "x28": x28,
+            "x30": x30,
+            "fb": fb,
+            "out_bits": out_bits,
+            "in_bits": in_bits,
+        })
+
+    payload = {
+        "oncHex": onc_hex,
+        "sonHex": son_hex,
+        "hamHex": f"{ham_b:02X}",
+        "sagHex": f"{sag_b:02X}",
+        "targetLbl": f"{k_ad}({r_pos},{c_pos})",
+        "palette": SHIFT_PALETTE,
+        "steps": adimlar,
+    }
+    payload_json = json.dumps(payload)
+
+    template = """<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"/>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700;800&family=JetBrains+Mono:wght@600;700;800&display=swap');
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+    background: transparent;
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    color: #F8FAFC;
+    overflow: hidden;
+}
+.lfsr-wrap {
+    background: linear-gradient(165deg, rgba(11, 19, 37, 0.98) 0%, rgba(7, 12, 24, 0.98) 100%);
+    border: 1px solid rgba(56, 189, 248, 0.34);
+    border-radius: 16px;
+    padding: 13px 16px 13px 16px;
+}
+.top-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+.title-grp {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: nowrap;
+    min-width: 0;
+}
+.title-txt {
+    font-size: 0.88rem;
+    font-weight: 800;
+    color: #E0F2FE;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+}
+/* Sabit genişlikli rozet: metin değişse bile üst çubuk ve butonlar asla kaymaz */
+.badge {
+    display: inline-block;
+    width: 205px;
+    text-align: center;
+    white-space: nowrap;
+    flex-shrink: 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+    font-weight: 800;
+    padding: 4px 8px;
+    border-radius: 999px;
+    background: rgba(251, 191, 36, 0.16);
+    border: 1px solid rgba(251, 191, 36, 0.5);
+    color: #FEF08A;
+}
+.ctrl-grp {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+}
+.btn {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.73rem;
+    font-weight: 800;
+    padding: 6px 10px;
+    border-radius: 9px;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    background: #13203A;
+    color: #E2E8F0;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.16s ease;
+}
+.btn:hover {
+    border-color: #38BDF8;
+    color: #FFFFFF;
+    background: #1B2F55;
+}
+.btn.active {
+    background: linear-gradient(135deg, #0891B2, #2563EB);
+    border-color: #67E8F9;
+    color: #FFFFFF;
+}
+.svg-box {
+    width: 100%;
+    overflow-x: auto;
+}
+svg {
+    width: 100%;
+    min-width: 720px;
+    height: auto;
+    display: block;
+}
+.wire-flow {
+    stroke-dasharray: 8 6;
+    animation: dashRun 0.9s linear infinite;
+}
+@keyframes dashRun {
+    to { stroke-dashoffset: -28; }
+}
+.tile {
+    transition: transform 0.85s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.45s ease;
+}
+.tile.no-anim {
+    transition: none !important;
+}
+.status-bar {
+    margin-top: 8px;
+    min-height: 36px;
+    background: rgba(15, 23, 42, 0.9);
+    border: 1px solid rgba(56, 189, 248, 0.26);
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.78rem;
+    color: #E2E8F0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.hl-green { color: #6EE7B7; font-weight: 800; }
+.hl-purple { color: #E9D5FF; font-weight: 800; }
+.hl-amber { color: #FEF08A; font-weight: 800; }
+.hl-cyan { color: #67E8F9; font-weight: 800; }
+</style>
+</head>
+<body>
+<div class="lfsr-wrap">
+  <div class="top-bar">
+    <div class="title-grp">
+      <span class="title-txt">⚙️ 128-Bit LFSR Yazmacı</span>
+      <span class="badge" id="phaseBadge">1) ÖNCESİ · 0/8 DARBE</span>
+    </div>
+    <div class="ctrl-grp">
+      <button class="btn active" id="btnByteMode">⚡ Byte Kaydır</button>
+      <button class="btn" id="btnBitStep">⏱️ Bit Darbe (+1)</button>
+      <button class="btn" id="btnPlayPause">⏸ Durdur</button>
+      <button class="btn" id="btnReset">↺ Sıfırla</button>
+    </div>
+  </div>
+
+  <div class="svg-box">
+    <svg viewBox="0 0 960 220" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="arrAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#FBBF24"/>
+        </marker>
+        <marker id="arrGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#34D399"/>
+        </marker>
+        <filter id="glowPulse" x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="3.5" result="blur"/>
+          <feMerge>
+            <feMergeNode in="blur"/>
+            <feMergeNode in="SourceGraphic"/>
+          </feMerge>
+        </filter>
+      </defs>
+
+      <!-- ÜST GERİ BESLEME HATTI -->
+      <polyline points="106,104 106,38 242,38" fill="none" stroke="#FBBF24" stroke-width="2.4" class="wire-flow"/>
+      <line x1="259" y1="104" x2="259" y2="54" stroke="#FBBF24" stroke-width="2.4" class="wire-flow"/>
+      <polyline id="fbPath" points="275,38 934,38 934,132 899,132" fill="none" stroke="#FBBF24" stroke-width="2.6" class="wire-flow" marker-end="url(#arrAmber)"/>
+
+      <rect x="78" y="64" width="56" height="19" rx="5" fill="#1E1B4B" stroke="#FBBF24" stroke-width="1"/>
+      <text x="106" y="77" fill="#FEF08A" font-size="10.5" font-weight="800" text-anchor="middle" font-family="JetBrains Mono, monospace">x₁, x₃</text>
+
+      <rect x="225" y="64" width="68" height="19" rx="5" fill="#1E1B4B" stroke="#FBBF24" stroke-width="1"/>
+      <text x="259" y="77" fill="#FEF08A" font-size="10.5" font-weight="800" text-anchor="middle" font-family="JetBrains Mono, monospace">x₂₈, x₃₀</text>
+
+      <circle id="xorCircle" cx="259" cy="38" r="16" fill="#1E1B4B" stroke="#FBBF24" stroke-width="2.4"/>
+      <text x="259" y="45" fill="#FEF08A" font-size="21" font-weight="800" text-anchor="middle">⊕</text>
+
+      <rect x="448" y="13" width="292" height="21" rx="6" fill="#0F172A" stroke="rgba(251,191,36,0.45)" stroke-width="1"/>
+      <text x="594" y="27" fill="#FEF08A" font-size="10.5" font-weight="800" text-anchor="middle" font-family="JetBrains Mono, monospace">Geri Besleme: f = x₁ ⊕ x₃ ⊕ x₂₈ ⊕ x₃₀</text>
+
+      <circle id="fbDot" cx="275" cy="38" r="6" fill="#E879F9" filter="url(#glowPulse)" opacity="0"/>
+
+      <!-- SOL ÇIKIŞ OKU VE ÇIKAN B1 KUTUSU -->
+      <line x1="80" y1="132" x2="62" y2="132" stroke="#34D399" stroke-width="2.4" marker-end="url(#arrGreen)"/>
+      <rect id="exitSlot" x="8" y="106" width="48" height="52" rx="8" fill="rgba(16,185,129,0.14)" stroke="#10B981" stroke-width="1.8" stroke-dasharray="4 3"/>
+      <text x="32" y="122" fill="#6EE7B7" font-size="8.5" font-weight="800" text-anchor="middle" font-family="JetBrains Mono, monospace">ÇIKAN</text>
+      <text id="exitVal" x="32" y="143" fill="#FFFFFF" font-size="14" font-weight="800" text-anchor="middle" font-family="JetBrains Mono, monospace">--</text>
+
+      <!-- 16'LI KAYDIRMA YAZMACI -->
+      <rect x="81" y="102" width="816" height="60" rx="10" fill="#060B16" stroke="rgba(148,163,184,0.35)" stroke-width="1.4"/>
+      <g id="slotBgLayer"></g>
+      <g id="tileLayer"></g>
+      <g id="slotLabelLayer"></g>
+
+      <text x="489" y="205" fill="#93C5FD" font-size="11" font-weight="800" text-anchor="middle" font-family="JetBrains Mono, monospace">◀── 8 saat darbesinde tüm renkli byte'lar 1 kutu sola kayar · B₁ dışarı çıkar · yeni B₁₆ sağdan girer ──◀</text>
+    </svg>
+  </div>
+
+  <div class="status-bar" id="statusBar"></div>
+</div>
+
+<script>
+const DATA = __PAYLOAD__;
+const SLOT_X0 = 83;
+const SLOT_STEP = 51;
+const TILE_W = 47;
+const TILE_H = 52;
+const TILE_Y = 106;
+
+const slotBgLayer = document.getElementById('slotBgLayer');
+const tileLayer = document.getElementById('tileLayer');
+const slotLabelLayer = document.getElementById('slotLabelLayer');
+const exitValEl = document.getElementById('exitVal');
+const statusBar = document.getElementById('statusBar');
+const phaseBadge = document.getElementById('phaseBadge');
+const fbDot = document.getElementById('fbDot');
+const btnByteMode = document.getElementById('btnByteMode');
+const btnBitStep = document.getElementById('btnBitStep');
+const btnPlayPause = document.getElementById('btnPlayPause');
+const btnReset = document.getElementById('btnReset');
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function svgEl(tag, attrs) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, String(v));
+  return el;
+}
+
+for (let i = 0; i < 16; i++) {
+  const x = SLOT_X0 + i * SLOT_STEP;
+  slotBgLayer.appendChild(svgEl('rect', {
+    x: x, y: TILE_Y, width: TILE_W, height: TILE_H, rx: 7,
+    fill: 'rgba(15,23,42,0.7)', stroke: 'rgba(148,163,184,0.18)', 'stroke-width': 1
+  }));
+  const lbl = svgEl('text', {
+    x: x + TILE_W / 2, y: 181,
+    fill: i === 0 ? '#6EE7B7' : (i === 15 ? '#E9D5FF' : '#94A3B8'),
+    'font-size': 10.5, 'font-weight': 800, 'text-anchor': 'middle',
+    'font-family': 'JetBrains Mono, monospace'
+  });
+  lbl.textContent = 'B' + (i + 1);
+  slotLabelLayer.appendChild(lbl);
+}
+
+let dotAnimId = null;
+function pulseFeedbackDot(durationMs) {
+  if (dotAnimId) cancelAnimationFrame(dotAnimId);
+  const segs = [
+    { x1: 275, y1: 38, x2: 934, y2: 38, len: 659 },
+    { x1: 934, y1: 38, x2: 934, y2: 132, len: 94 },
+    { x1: 934, y1: 132, x2: 899, y2: 132, len: 35 }
+  ];
+  const total = 659 + 94 + 35;
+  const t0 = performance.now();
+  fbDot.setAttribute('opacity', '1');
+  function frame(now) {
+    const p = Math.min(1, (now - t0) / durationMs);
+    let dist = p * total;
+    let cx = 275, cy = 38;
+    for (const s of segs) {
+      if (dist <= s.len) {
+        const r = dist / s.len;
+        cx = s.x1 + (s.x2 - s.x1) * r;
+        cy = s.y1 + (s.y2 - s.y1) * r;
+        break;
+      }
+      dist -= s.len;
+    }
+    fbDot.setAttribute('cx', cx.toFixed(1));
+    fbDot.setAttribute('cy', cy.toFixed(1));
+    if (p < 1) {
+      dotAnimId = requestAnimationFrame(frame);
+    } else {
+      fbDot.setAttribute('opacity', '0');
+    }
+  }
+  dotAnimId = requestAnimationFrame(frame);
+}
+
+let byteTiles = [];
+let newB16Tile = null;
+let mode = 'byte';
+let playing = true;
+let byteShifted = false;
+let bitStep = 0;
+let loopTimer = null;
+
+function buildByteTiles() {
+  tileLayer.innerHTML = '';
+  byteTiles = [];
+  for (let i = 0; i < 16; i++) {
+    const hx = DATA.oncHex.slice(2 * i, 2 * i + 2);
+    const x = SLOT_X0 + i * SLOT_STEP;
+    let stroke, fill, txtC, tag;
+    if (i === 0) {
+      stroke = '#10B981'; fill = 'rgba(16,185,129,0.28)'; txtC = '#FFFFFF'; tag = 'ÇIKAR';
+    } else {
+      const pal = DATA.palette[i - 1];
+      stroke = pal[0]; fill = pal[1]; txtC = pal[2]; tag = 'B' + (i + 1);
+    }
+    const g = svgEl('g', { class: 'tile no-anim' });
+    g.appendChild(svgEl('rect', {
+      x: x, y: TILE_Y, width: TILE_W, height: TILE_H, rx: 7,
+      fill: fill, stroke: stroke, 'stroke-width': i === 0 ? 2 : 1.6
+    }));
+    const t1 = svgEl('text', {
+      x: x + TILE_W / 2, y: TILE_Y + 15, fill: '#CBD5E1',
+      'font-size': 8.2, 'font-weight': 700, 'text-anchor': 'middle',
+      'font-family': 'JetBrains Mono, monospace'
+    });
+    t1.textContent = tag;
+    const t2 = svgEl('text', {
+      x: x + TILE_W / 2, y: TILE_Y + 37, fill: txtC,
+      'font-size': 14.5, 'font-weight': 800, 'text-anchor': 'middle',
+      'font-family': 'JetBrains Mono, monospace'
+    });
+    t2.textContent = hx;
+    g.appendChild(t1);
+    g.appendChild(t2);
+    tileLayer.appendChild(g);
+    byteTiles.push(g);
+  }
+
+  const xNew = SLOT_X0 + 15 * SLOT_STEP;
+  const gn = svgEl('g', { class: 'tile no-anim' });
+  gn.style.transform = 'translateX(44px)';
+  gn.style.opacity = '0';
+  gn.appendChild(svgEl('rect', {
+    x: xNew, y: TILE_Y, width: TILE_W, height: TILE_H, rx: 7,
+    fill: 'rgba(168,85,247,0.34)', stroke: '#C084FC', 'stroke-width': 2
+  }));
+  const nt1 = svgEl('text', {
+    x: xNew + TILE_W / 2, y: TILE_Y + 15, fill: '#E9D5FF',
+    'font-size': 8.2, 'font-weight': 800, 'text-anchor': 'middle',
+    'font-family': 'JetBrains Mono, monospace'
+  });
+  nt1.textContent = 'YENİ';
+  const nt2 = svgEl('text', {
+    x: xNew + TILE_W / 2, y: TILE_Y + 37, fill: '#FFFFFF',
+    'font-size': 14.5, 'font-weight': 800, 'text-anchor': 'middle',
+    'font-family': 'JetBrains Mono, monospace'
+  });
+  nt2.textContent = DATA.sagHex;
+  gn.appendChild(nt1);
+  gn.appendChild(nt2);
+  tileLayer.appendChild(gn);
+  newB16Tile = gn;
+}
+
+function setByteState(shifted, animate) {
+  byteShifted = shifted;
+  byteTiles.forEach((g, idx) => {
+    g.classList.toggle('no-anim', !animate);
+    if (!shifted) {
+      g.style.transform = 'translateX(0px)';
+      g.style.opacity = '1';
+    } else if (idx === 0) {
+      g.style.transform = 'translateX(-75px)';
+      g.style.opacity = '0';
+    } else {
+      g.style.transform = 'translateX(-' + SLOT_STEP + 'px)';
+      g.style.opacity = '1';
+    }
+  });
+  if (newB16Tile) {
+    newB16Tile.classList.toggle('no-anim', !animate);
+    newB16Tile.style.transform = shifted ? 'translateX(0px)' : 'translateX(44px)';
+    newB16Tile.style.opacity = shifted ? '1' : '0';
+  }
+  exitValEl.textContent = shifted ? DATA.hamHex : '--';
+
+  if (!shifted) {
+    phaseBadge.textContent = '1) ÖNCESİ · 0/8 DARBE';
+    statusBar.innerHTML =
+      '<span>Durum: <span class="hl-amber">Başlangıç (0/8)</span> · Çıkışa hazır <span class="hl-green">B₁ = 0x' + DATA.hamHex + '</span></span>' +
+      '<span>Hedef: <span class="hl-cyan">' + DATA.targetLbl + '</span></span>';
+  } else {
+    phaseBadge.textContent = '2) SONRASI · 8/8 DARBE';
+    statusBar.innerHTML =
+      '<span>Çıkan <span class="hl-green">B₁ = 0x' + DATA.hamHex + '</span> · Sola kaydı · Giren <span class="hl-purple">B₁₆ = 0x' + DATA.sagHex + '</span></span>' +
+      '<span>Hedef: <span class="hl-cyan">' + DATA.targetLbl + '</span></span>';
+  }
+}
+
+function renderBitStep(stepIdx) {
+  bitStep = stepIdx;
+  const st = DATA.steps[stepIdx];
+  tileLayer.innerHTML = '';
+  for (let i = 0; i < 16; i++) {
+    const hx = st.hex.slice(2 * i, 2 * i + 2);
+    const x = SLOT_X0 + i * SLOT_STEP;
+    const isTap = (i === 0 || i === 3);
+    const isEnd = (i === 15);
+    const stroke = i === 0 ? '#34D399' : (isEnd ? '#C084FC' : (isTap ? '#FBBF24' : '#38BDF8'));
+    const fill = i === 0 ? 'rgba(16,185,129,0.22)' : (isEnd ? 'rgba(168,85,247,0.22)' : (isTap ? 'rgba(251,191,36,0.16)' : 'rgba(15,23,42,0.92)'));
+    const g = svgEl('g', {});
+    g.appendChild(svgEl('rect', {
+      x: x, y: TILE_Y, width: TILE_W, height: TILE_H, rx: 7,
+      fill: fill, stroke: stroke, 'stroke-width': (i === 0 || isTap || isEnd) ? 1.8 : 1.2
+    }));
+    const t2 = svgEl('text', {
+      x: x + TILE_W / 2, y: TILE_Y + 32, fill: '#FFFFFF',
+      'font-size': 14.5, 'font-weight': 800, 'text-anchor': 'middle',
+      'font-family': 'JetBrains Mono, monospace'
+    });
+    t2.textContent = hx;
+    g.appendChild(t2);
+    tileLayer.appendChild(g);
+  }
+  exitValEl.textContent = stepIdx === 8 ? DATA.hamHex : (st.out_bits.length ? st.out_bits.slice(-4) : '--');
+  phaseBadge.textContent = 'SAAT DARBESİ · ' + stepIdx + ' / 8';
+
+  if (stepIdx === 0) {
+    statusBar.innerHTML =
+      '<span>Başlangıç yüklü. <span class="hl-amber">Bit Darbe (+1)</span> ile her saat darbesini tek tek ilerlet.</span>' +
+      '<span>Sıradaki f = <span class="hl-purple">' + st.x1 + '⊕' + st.x3 + '⊕' + st.x28 + '⊕' + st.x30 + ' = ' + st.fb + '</span></span>';
+  } else {
+    pulseFeedbackDot(480);
+    statusBar.innerHTML =
+      '<span>Darbe <span class="hl-amber">' + stepIdx + '/8</span>: x₁=' + st.x1 + ' ⊕ x₃=' + st.x3 + ' ⊕ x₂₈=' + st.x28 + ' ⊕ x₃₀=' + st.x30 + ' → <span class="hl-purple">f=' + st.fb + '</span></span>' +
+      '<span>Çıkan B₁: <span class="hl-green">' + st.out_bits.padEnd(8, '·') + '</span> | Yeni B₁₆: <span class="hl-purple">' + st.in_bits.padEnd(8, '·') + '</span></span>';
+  }
+}
+
+function clearTimers() {
+  if (loopTimer) { clearTimeout(loopTimer); loopTimer = null; }
+}
+
+function runByteLoop() {
+  clearTimers();
+  if (!playing || mode !== 'byte') return;
+  if (!byteShifted) {
+    loopTimer = setTimeout(() => {
+      if (!playing || mode !== 'byte') return;
+      pulseFeedbackDot(650);
+      setByteState(true, true);
+      runByteLoop();
+    }, 1450);
+  } else {
+    loopTimer = setTimeout(() => {
+      if (!playing || mode !== 'byte') return;
+      setByteState(false, false);
+      requestAnimationFrame(() => runByteLoop());
+    }, 2400);
+  }
+}
+
+function updateButtons() {
+  btnByteMode.classList.toggle('active', mode === 'byte');
+  btnBitStep.classList.toggle('active', mode === 'bit');
+  btnPlayPause.textContent = playing ? '⏸ Durdur' : '▶ Oynat';
+}
+
+btnByteMode.addEventListener('click', () => {
+  clearTimers();
+  mode = 'byte';
+  playing = true;
+  buildByteTiles();
+  setByteState(false, false);
+  updateButtons();
+  setTimeout(() => {
+    pulseFeedbackDot(650);
+    setByteState(true, true);
+    runByteLoop();
+  }, 120);
+});
+
+btnBitStep.addEventListener('click', () => {
+  clearTimers();
+  mode = 'bit';
+  playing = false;
+  updateButtons();
+  const nextStep = (bitStep >= 8) ? 1 : (bitStep + 1);
+  renderBitStep(nextStep);
+});
+
+btnPlayPause.addEventListener('click', () => {
+  if (mode === 'bit') {
+    mode = 'byte';
+    playing = true;
+    buildByteTiles();
+    setByteState(false, false);
+    updateButtons();
+    runByteLoop();
+    return;
+  }
+  playing = !playing;
+  updateButtons();
+  if (playing) {
+    runByteLoop();
+  } else {
+    clearTimers();
+  }
+});
+
+btnReset.addEventListener('click', () => {
+  clearTimers();
+  if (mode === 'byte') {
+    buildByteTiles();
+    setByteState(false, false);
+    if (playing) runByteLoop();
+  } else {
+    renderBitStep(0);
+  }
+});
+
+buildByteTiles();
+setByteState(false, false);
+updateButtons();
+runByteLoop();
+</script>
+</body>
+</html>
+"""
+    components.html(template.replace("__PAYLOAD__", payload_json), height=390, scrolling=False)
+
+
 def render_lfsr_native_section(sifreleyici: KMH128, bicim: str) -> None:
-    """
-    Çapraz renk eşleşmeli kaydırma şeritleri ve doğrudan tıklanabilir K_r matrisiyle
-    128-Bit Filtreli LFSR gösterimi.
-    """
+    """Anahtar -> SHA-256 -> Isınma akışı, animasyonlu LFSR şeması ve tıklanabilir K_r matrisi."""
     toplam_anahtar = len(sifreleyici.tur_anahtarlari)
     if int(st.session_state["lfsr_key_idx"]) >= toplam_anahtar:
         st.session_state["lfsr_key_idx"] = 0
     if int(st.session_state["lfsr_byte_idx"]) >= 16:
         st.session_state["lfsr_byte_idx"] = 0
 
-    render_html("""
-    <div class="formula-callout">
-    <b>128-Bit Filtreli LFSR Nasıl Çalışır? (3 Basit Adım)</b><br/>
-    1. <b>Kaydırma:</b> 128-bitlik yazmaç 16 kutudan (<b>B₁..B₁₆</b>) oluşur. En soldaki <b>B₁</b> dışarı çıkar, <b>aynı renkteki tüm kutular 1 adım sola kayar</b> (B₂→B₁, B₃→B₂, …) ve en sağdaki <b>B₁₆</b>'ya geri besleme polinomundan (<i>x₁ ⊕ x₃ ⊕ x₂₈ ⊕ x₃₀</i>) yeni 8 bit girer.<br/>
-    2. <b>S-Kutusu Filtresi:</b> Doğrusallığı kırmak için dışarı çıkan <b>B₁</b> ile en sağa yeni giren <b>B₁₆</b> ayrı ayrı AES S-Kutusundan geçirilir.<br/>
-    3. <b>XOR → Anahtar Hücresi:</b> İki S-Kutusu sonucu XOR'lanarak sağdaki tur anahtarı matrisine yazılır.
-    </div>
-    """)
-
-    st.selectbox(
-        "İncelenecek Tur Anahtarı (Hücre değiştirmek için aşağıdaki K matrisinde istediğin kutuya tıkla)",
-        options=list(range(toplam_anahtar)),
-        format_func=lambda i: f"Son Anahtar K{i + 1}" if i == sifreleyici.tur_sayisi else f"Tur {i + 1} Anahtarı K{i + 1}",
-        key="lfsr_key_idx",
-        on_change=lfsr_anahtar_degisti,
-    )
-
     k_idx = int(st.session_state["lfsr_key_idx"])
     b_idx = int(st.session_state["lfsr_byte_idx"])
     r_pos, c_pos = divmod(b_idx, 4)
     k_ad = f"K{k_idx + 1} (Son)" if k_idx == sifreleyici.tur_sayisi else f"K{k_idx + 1}"
+
+    # Anahtarın neden doğrudan tablodaki karakterlerle aynı olmadığını gösteren 3 adımlı şeffaf şema
+    giris_hex = sifreleyici.lfsr.baslangic_hex
+    sha_tohum_hex = sifreleyici.lfsr.tohum_hex
+    isinma_sonrasi_hex = str(sifreleyici.anahtar_uretim_izi[0][0]["onceki_durum"])
+    ilerleyen_byte = k_idx * 16 + b_idx
+    ilerleyen_darbe = ilerleyen_byte * 8
+
+    if ilerleyen_byte == 0:
+        konum_notu = "📍 Şu an tam başlangıçtasın: K1(0,0) hücresi, 128 darbelik ısınmanın hemen ardından yukarıdaki 3. kutudaki değerle (B₁..B₁₆) üretilir."
+    else:
+        konum_notu = (
+            f"📍 Şu an incelenen {k_ad}({r_pos},{c_pos}) hücresi için yazmaç, 128 darbelik ısınmanın üzerine "
+            f"{ilerleyen_byte} byte ({ilerleyen_darbe} saat darbesi) daha kaydırılmış durumdadır."
+        )
+
+    render_html(f"""
+    <div class="seed-flow-card">
+    <div class="seed-flow-hdr">🔑 Girdiğin 128-Bit Anahtar Neden Tabloda Birebir Aynı Görünmüyor? (3 Aşamalı Başlangıç Hazırlığı)</div>
+    <div class="seed-flow-grid">
+    <div class="seed-box" style="--sc:#38BDF8;">
+    <div class="seed-lbl">1) Girdiğin Anahtar (σ₀)</div>
+    <div class="seed-hex">{hex_grupla(giris_hex)}</div>
+    <div class="seed-desc">Sol menüden girdiğin ham 128-bit anahtar</div>
+    </div>
+    <div class="seed-arrow">➜</div>
+    <div class="seed-box" style="--sc:#C084FC;">
+    <div class="seed-lbl">2) SHA-256 Tohum Yoğurma</div>
+    <div class="seed-hex">{hex_grupla(sha_tohum_hex)}</div>
+    <div class="seed-desc">Bol sıfırlı zayıf anahtarları dengelemek için 0/1 karıştırılır</div>
+    </div>
+    <div class="seed-arrow">➜</div>
+    <div class="seed-box" style="--sc:#34D399;">
+    <div class="seed-lbl">3) 128 Darbe Isınma Sonrası</div>
+    <div class="seed-hex">{hex_grupla(isinma_sonrasi_hex)}</div>
+    <div class="seed-desc">K1(0,0) üretilmeden önce yazmaç 128 bit (16 byte) boşa döndürülür</div>
+    </div>
+    </div>
+    <div class="seed-offset-note">{konum_notu}</div>
+    </div>
+    """)
+
+    key_opts = [
+        (f"K{i + 1} (Son)" if i == sifreleyici.tur_sayisi else f"K{i + 1}", i)
+        for i in range(toplam_anahtar)
+    ]
+    render_chip_selector(
+        baslik="İncelenecek Tur Anahtarı (Hücre değiştirmek için aşağıdaki K matrisine tıkla)",
+        secenekler=key_opts,
+        secili_deger=k_idx,
+        on_select=lfsr_anahtar_sec,
+        key_prefix="lfsr_k",
+        per_row=6,
+    )
 
     rec = sifreleyici.anahtar_uretim_izi[k_idx][b_idx]
     onc_hex = str(rec["onceki_durum"])
@@ -1230,55 +1990,11 @@ def render_lfsr_native_section(sifreleyici: KMH128, bicim: str) -> None:
     s_sag = int(rec["sbox_sag"])
     k_val = int(rec["anahtar_byte"])
 
-    # 1. ÖNCEKİ YAZMAÇ: B1 yeşil (dışarı çıkar), B2..B16 -> SHIFT_PALETTE[0..14]
-    onc_boxes_list: List[str] = []
-    for i in range(16):
-        hx_byte = onc_hex[2 * i : 2 * i + 2]
-        if i == 0:
-            onc_boxes_list.append(
-                f'<div class="reg-box reg-box-out">'
-                f'<span class="reg-idx" style="color:#6EE7B7;">B1·ÇIKAR</span>'
-                f'<span class="reg-hex" style="color:#FFFFFF;">{hx_byte}</span></div>'
-            )
-        else:
-            bdr, bg, txt_c = SHIFT_PALETTE[i - 1]
-            onc_boxes_list.append(
-                f'<div class="reg-box" style="border:1.5px solid {bdr};background:{bg};">'
-                f'<span class="reg-idx">B{i + 1}</span>'
-                f'<span class="reg-hex" style="color:{txt_c};">{hx_byte}</span></div>'
-            )
+    # Animasyonlu Klasik LFSR Diyagramı
+    render_lfsr_animated_diagram(onc_hex, son_hex, ham_b, sag_b, k_ad, r_pos, c_pos)
 
-    arrow_cells: List[str] = ['<div style="color:#34D399;">⬇</div>']
-    for i in range(15):
-        bdr, _, _ = SHIFT_PALETTE[i]
-        arrow_cells.append(f'<div style="color:{bdr};">↙</div>')
-
-    # 2. SONRAKİ YAZMAÇ: B1..B15 -> SHIFT_PALETTE[0..14], B16 mor (yeni girer)
-    son_boxes_list: List[str] = []
-    for i in range(16):
-        hx_byte = son_hex[2 * i : 2 * i + 2]
-        if i == 15:
-            son_boxes_list.append(
-                f'<div class="reg-box reg-box-new">'
-                f'<span class="reg-idx" style="color:#E9D5FF;">B16·YENİ</span>'
-                f'<span class="reg-hex" style="color:#FFFFFF;">{hx_byte}</span></div>'
-            )
-        else:
-            bdr, bg, txt_c = SHIFT_PALETTE[i]
-            son_boxes_list.append(
-                f'<div class="reg-box" style="border:1.5px solid {bdr};background:{bg};">'
-                f'<span class="reg-idx">B{i + 1}</span>'
-                f'<span class="reg-hex" style="color:{txt_c};">{hx_byte}</span></div>'
-            )
-
+    # S-Kutusu Filtresi 3'lü Kart Şeridi
     render_html(f"""
-    <div class="lfsr-card">
-    <div class="lfsr-stage-lbl">1) Kaydırmadan Önceki 128-Bit Yazmaç — <span style="color:#6EE7B7;">B₁ = 0x{ham_b:02X} Dışarı Çıkar</span></div>
-    <div class="reg-strip">{"".join(onc_boxes_list)}</div>
-    <div class="diag-arrows">{"".join(arrow_cells)}</div>
-    <div class="shift-note">Aynı renkteki kutular 1 birim sola kayar (B₂ → B₁, …, B₁₆ → B₁₅) · Sağdaki B₁₆'ya geri beslemeden yeni 0x{sag_b:02X} girer</div>
-    <div class="lfsr-stage-lbl">2) Kaydırmadan Sonraki 128-Bit Yazmaç — <span style="color:#E9D5FF;">Yeni B₁₆ = 0x{sag_b:02X}</span></div>
-    <div class="reg-strip">{"".join(son_boxes_list)}</div>
     <div class="filter-cards">
     <div class="fstep" style="--fc:#34D399;">
     <div class="fstep-lbl">Dışarı Çıkan B₁ → AES S-Kutusu</div>
@@ -1296,7 +2012,6 @@ def render_lfsr_native_section(sifreleyici: KMH128, bicim: str) -> None:
     <div class="fstep-sub">Ondalık: {k_val}</div>
     </div>
     </div>
-    </div>
     """)
 
     col_xor, col_mat = st.columns([1.65, 1], gap="medium")
@@ -1310,7 +2025,7 @@ def render_lfsr_native_section(sifreleyici: KMH128, bicim: str) -> None:
             lbl_res=f"{k_ad}({r_pos},{c_pos})",
             val_res=k_val,
             renk="#FBBF24",
-            alt_not=f"Sağdaki <b>{k_ad}</b> matrisinde herhangi bir hücreye tıklayarak o hücrenin LFSR kaydırmasını anında inceleyebilirsin.",
+            alt_not=f"Sağdaki <b>{k_ad}</b> matrisinde herhangi bir hücreye tıklayarak o hücrenin LFSR animasyonunu anında izleyebilirsin.",
         )
     with col_mat:
         render_clickable_mat4_card(
@@ -1362,9 +2077,7 @@ def render_journey_native(
     cozulen_metin: str = "",
     dogrulandi: bool = False,
 ) -> None:
-    """
-    Doğrudan matris hücrelerine tıklanarak kontrol edilen Şifreleme / Şifre Çözme ekranı.
-    """
+    """Sabit butonlu tur seçicisi ve doğrudan tıklanabilir 4×4 matrislerle Şifreleme / Çözme ekranı."""
     blok_no = int(b_iz["blok_no"])
     tur_sayisi = sifreleyici.tur_sayisi
     toplam_asama = tur_sayisi + 2
@@ -1378,20 +2091,21 @@ def render_journey_native(
     onc_cbc_ad = "IV (Başlangıç Vektörü)" if blok_no == 1 else f"Önceki Şifreli Blok C{blok_no - 1}"
 
     if yon == "enc":
-        stage_labels = ["CBC Başlangıç"] + [f"Tur {t}" for t in range(1, tur_sayisi + 1)] + [f"Son XOR (K{tur_sayisi + 1})"]
+        stage_labels = ["CBC"] + [f"Tur {t}" for t in range(1, tur_sayisi + 1)] + [f"Son K{tur_sayisi + 1}"]
     else:
-        stage_labels = [f"Başlangıç (K{tur_sayisi + 1} Tersi)"] + [f"Ters Tur {t}" for t in range(tur_sayisi, 0, -1)] + ["Bitiş (CBC Tersi)"]
-
-    st.selectbox(
-        "İncelenecek Aşama / Tur",
-        options=list(range(toplam_asama)),
-        format_func=lambda i: stage_labels[i],
-        key=s_key,
-        on_change=journey_asama_degisti,
-        args=(yon,),
-    )
+        stage_labels = [f"Son K{tur_sayisi + 1}"] + [f"Ters {t}" for t in range(tur_sayisi, 0, -1)] + ["CBC Tersi"]
 
     s_idx = int(st.session_state[s_key])
+    render_chip_selector(
+        baslik="İncelenecek Aşama / Tur",
+        secenekler=[(lbl, i) for i, lbl in enumerate(stage_labels)],
+        secili_deger=s_idx,
+        on_select=journey_asama_sec,
+        key_prefix=f"stage_{yon}",
+        extra_args=(yon,),
+        per_row=6,
+    )
+
     sub_idx = int(st.session_state[sub_key])
     hr = int(st.session_state["inspect_r"])
     hc = int(st.session_state["inspect_c"])
@@ -1415,7 +2129,7 @@ def render_journey_native(
             scols[idx_sub].button(
                 lbl,
                 type="primary" if sub_idx == idx_sub else "secondary",
-                use_container_width=True,
+                width="stretch",
                 on_click=journey_sub_sec,
                 args=(yon, idx_sub),
                 key=f"sub_{yon}_{idx_sub}",
@@ -1936,7 +2650,7 @@ def render_utf8_and_blocks(metin: str, ham_veri: bytes, tamamlanmis: bytes, ekle
     """)
 
 
-def frekans_grafigi_ciz(acik_bytelar: bytes, sifreli_bytelar: bytes):
+def frekans_grafigi_ciz(acik_bytelar: bytes, sifreli_bytelar: bytes, chi2_p: float):
     fig, axes = plt.subplots(1, 2, figsize=(11, 3.6))
     fig.patch.set_facecolor("#0A1222")
     for ax in axes:
@@ -1953,12 +2667,12 @@ def frekans_grafigi_ciz(acik_bytelar: bytes, sifreli_bytelar: bytes):
     c_say = np.bincount(np.frombuffer(sifreli_bytelar, dtype=np.uint8), minlength=256)
 
     axes[0].bar(range(256), p_say, color="#38BDF8", width=1.15, alpha=0.95)
-    axes[0].set_title("Açık Metin Byte Frekansı (Frekans Analizine Açık)", fontsize=11, fontweight="bold", pad=8)
+    axes[0].set_title("Açık Metin Byte Sıklık Dağılımı", fontsize=11, fontweight="bold", pad=8)
     axes[0].set_xlabel("Byte Değeri (0–255)", fontsize=9.5)
     axes[0].set_ylabel("Sıklık", fontsize=9.5)
 
     axes[1].bar(range(256), c_say, color="#34D399", width=1.15, alpha=0.95)
-    axes[1].set_title("KMH-128 (CBC) Şifreli Metin Dağılımı (Tekdüze)", fontsize=11, fontweight="bold", pad=8)
+    axes[1].set_title(f"KMH-128 Şifreli Metin Byte Dağılımı (χ² p = {chi2_p:.4f})", fontsize=11, fontweight="bold", pad=8)
     axes[1].set_xlabel("Byte Değeri (0–255)", fontsize=9.5)
     axes[1].set_ylabel("Sıklık", fontsize=9.5)
 
@@ -1966,8 +2680,43 @@ def frekans_grafigi_ciz(acik_bytelar: bytes, sifreli_bytelar: bytes):
     return fig
 
 
+def tur_cig_grafigi_ciz(egri: List[Dict[str, Any]], aktif_tur: int):
+    turlar = [x["tur"] for x in egri]
+    ortlar = [x["ortalama_%"] for x in egri]
+    altlar = [max(0.0, x["ortalama_%"] - x["std_%"]) for x in egri]
+    ustlar = [min(100.0, x["ortalama_%"] + x["std_%"]) for x in egri]
+
+    fig, ax = plt.subplots(figsize=(10.5, 3.4))
+    fig.patch.set_facecolor("#0A1222")
+    ax.set_facecolor("#0F1A30")
+    ax.tick_params(colors="#E2E8F0", labelsize=9.5)
+    ax.xaxis.label.set_color("#E2E8F0")
+    ax.yaxis.label.set_color("#E2E8F0")
+    ax.title.set_color("#FFFFFF")
+    for spine in ax.spines.values():
+        spine.set_color("#3B4D6B")
+    ax.grid(color="#3B4D6B", alpha=0.4, linestyle="--")
+
+    ax.axhline(50.0, color="#FBBF24", linestyle="--", linewidth=1.4, label="İdeal Çığ Etkisi (%50)")
+    ax.fill_between(turlar, altlar, ustlar, color="#22D3EE", alpha=0.18, label="±1 Std Sapma")
+    ax.plot(turlar, ortlar, color="#22D3EE", marker="o", linewidth=2.4, markersize=7, label="Ham Blok Ortalama Çığ (%)")
+
+    if 1 <= aktif_tur <= len(egri):
+        sec_y = egri[aktif_tur - 1]["ortalama_%"]
+        ax.scatter([aktif_tur], [sec_y], color="#34D399", s=110, zorder=5, label=f"Aktif Tur (R={aktif_tur}: %{sec_y:.2f})")
+
+    ax.set_xticks(turlar)
+    ax.set_ylim(0, 70)
+    ax.set_xlabel("Tur Sayısı (R)", fontsize=9.5)
+    ax.set_ylabel("Değişen Bit Oranı (%)", fontsize=9.5)
+    ax.set_title("Tur Sayısına Göre Ham 128-Bit Blok Çığ Etkisi (CBC Etkisi Hariç)", fontsize=11, fontweight="bold", pad=8)
+    ax.legend(facecolor="#0A1222", edgecolor="#3B4D6B", labelcolor="#E2E8F0", fontsize=8.5, loc="lower right")
+    fig.tight_layout()
+    return fig
+
+
 # =============================================================================
-# YAN MENÜ (GERÇEK 4x4 MATRİS GİRİŞİ + 128-BİT LFSR AYARLARI)
+# YAN MENÜ (KONTROL PANELİ — HILL, LFSR, TUR VE ADIM ADIM ANLATIM IV/GÖRÜNÜM)
 # =============================================================================
 
 with st.sidebar:
@@ -1994,54 +2743,113 @@ with st.sidebar:
                 )
 
     b_col1, b_col2 = st.columns(2)
-    b_col1.button("📚 AES MDS", use_container_width=True, on_click=aes_matrisi_yukle, key="btn_preset_mat")
-    b_col2.button("🎲 Rastgele", use_container_width=True, on_click=rastgele_tersinir_matris_uret, key="btn_rand_mat")
+    b_col1.button("📚 AES MDS", width="stretch", on_click=aes_matrisi_yukle, key="btn_preset_mat")
+    b_col2.button("🎲 Rastgele MDS", width="stretch", on_click=rastgele_mds_yukle, key="btn_rand_mat")
 
     hill_A, mat_hata = hucrelerden_matris_oku()
+    h_analiz: Optional[Dict[str, Any]] = None
     if mat_hata is not None or hill_A is None:
+        guvenli_hata = html.escape(mat_hata or "Geçersiz matris")
         render_html(f"""
         <div class="status-box status-err">
         <span class="dot" style="background:#FB7185;"></span>
-        <span>{mat_hata}</span>
+        <span>{guvenli_hata}</span>
         </div>
         """)
     else:
         h_analiz = hill_matris_analiz_gf(hill_A)
-        if h_analiz["tersinir"]:
-            render_html(f"""
-            <div class="status-box status-ok">
-            <span class="dot" style="background:#34D399;"></span>
-            <span>Tersinir (GF2⁸) | det(A) = 0x{h_analiz['det_gf']:02X}</span>
-            </div>
-            """)
-        else:
+        if not h_analiz["tersinir"]:
             render_html("""
             <div class="status-box status-err">
             <span class="dot" style="background:#FB7185;"></span>
             <span>Tersinir Değil! det(A) = 0 (GF2⁸)</span>
             </div>
             """)
+        elif h_analiz["mds"]:
+            render_html(f"""
+            <div class="status-box status-ok">
+            <span class="dot" style="background:#34D399;"></span>
+            <span>MDS (Dal=5) · Tersinir | det = 0x{h_analiz['det_gf']:02X}</span>
+            </div>
+            """)
+        else:
+            render_html(f"""
+            <div class="status-box status-warn">
+            <span class="dot" style="background:#FBBF24;"></span>
+            <span>Tersinir ama MDS Değil! Yayılma zayıf (det = 0x{h_analiz['det_gf']:02X})</span>
+            </div>
+            """)
 
     st.divider()
     st.markdown("#### 2. 128-Bit LFSR Anahtarı ($\\sigma_0$)")
     lfsr_hex = st.text_input("32 Hex karakter (128 bit)", max_chars=32, key="key_lfsr") or ""
-    st.button("⚡ Rastgele 128-Bit Anahtar", use_container_width=True, on_click=rastgele_lfsr_uret, key="btn_rand_lfsr")
+    st.button("⚡ Rastgele 128-Bit Anahtar", width="stretch", on_click=rastgele_lfsr_yukle, key="btn_rand_lfsr")
 
     st.divider()
     tur_sayisi = int(st.slider("Tur Sayısı (R)", min_value=1, max_value=12, key="key_rounds"))
 
+    if tur_sayisi < 10:
+        render_html("""
+        <div class="status-box status-warn">
+        <span class="dot" style="background:#FBBF24;"></span>
+        <span>R &lt; 10: Yalnızca eğitim ve inceleme amaçlı düşük tur sayısı.</span>
+        </div>
+        """)
+
+    st.divider()
+    st.markdown("#### 3. Adım Adım Anlatım Ayarları")
+
+    bicim_sec = st.radio(
+        "Matris Gösterimi",
+        options=["Hex (00–FF)", "Ondalık (0–255)"],
+        key="trace_fmt_radio",
+        horizontal=True,
+    ) or "Hex (00–FF)"
+    bicim = "hex" if bicim_sec.startswith("Hex") else "dec"
+
+    st.caption("Anlatım CBC Başlangıç Vektörü (IV)")
+    iv_mod = str(st.session_state["trace_iv_mode"])
+    aktif_iv_hex = SABIT_ORNEK_IV_HEX if iv_mod == "sabit" else str(st.session_state["trace_rand_iv"])
+    aktif_iv_bytelar = bytes.fromhex(aktif_iv_hex)
+
+    sb_iv1, sb_iv2 = st.columns(2, gap="small")
+    sb_iv1.button(
+        "📌 Sabit",
+        type="primary" if iv_mod == "sabit" else "secondary",
+        width="stretch",
+        on_click=trace_iv_mod_sec,
+        args=("sabit",),
+        key="sb_btn_iv_fixed",
+    )
+    sb_iv2.button(
+        "🎲 Rastgele",
+        type="primary" if iv_mod == "rastgele" else "secondary",
+        width="stretch",
+        on_click=trace_iv_mod_sec,
+        args=("rastgele",),
+        key="sb_btn_iv_rand",
+    )
+    if iv_mod == "rastgele":
+        st.button(
+            "🔄 Yeni Rastgele IV Üret",
+            width="stretch",
+            on_click=trace_yeni_iv_uret,
+            key="sb_btn_iv_regen",
+        )
+    render_html(f'<div class="sb-iv-chip">IV: {aktif_iv_hex}</div>')
+
     render_html("""
-    <div style="background:rgba(56,189,248,0.1);border:1px solid rgba(56,189,248,0.34);border-radius:12px;padding:11px 13px;font-size:0.83rem;color:#E2E8F0;line-height:1.55;margin-top:10px;">
-    <b style="color:#67E8F9;">Çalışma Kipi: CBC (128-Bit)</b><br/>
-    Her 16-byte açık blok, bir önceki şifreli blok (ilk blokta 16-byte IV) ile XOR'lanarak şifrelenir.
+    <div style="background:rgba(56,189,248,0.1);border:1px solid rgba(56,189,248,0.34);border-radius:12px;padding:11px 13px;font-size:0.82rem;color:#E2E8F0;line-height:1.55;margin-top:8px;">
+    <b style="color:#67E8F9;">Kip: CBC + Encrypt-then-MAC</b><br/>
+    Her 16-byte blok CBC ile zincirlenir ve ayrı türetilmiş anahtarla <b>HMAC-SHA256</b> bütünlük etiketi eklenir.
     </div>
     """)
 
-    st.divider()
     render_html("""
-    <div style="background:rgba(34,211,238,0.08);border:1px solid rgba(34,211,238,0.3);border-radius:12px;padding:11px 13px;font-size:0.83rem;color:#E2E8F0;line-height:1.55;">
-    <b style="color:#67E8F9;">Kerckhoffs Prensibi:</b><br/>
-    Tüm katmanlar ve GF(2⁸) polinomu açıktır; güvenlik <b>128-bit LFSR anahtarı</b> ve <b>4×4 Hill matrisi A</b> üzerine kuruludur.
+    <div style="background:rgba(245,158,11,0.09);border:1px solid rgba(251,191,36,0.34);border-radius:12px;padding:11px 13px;font-size:0.8rem;color:#FEF3C7;line-height:1.52;margin-top:10px;">
+    <b style="color:#FDE68A;">Akademik & Gizlilik Notu:</b><br/>
+    • Eğitim ve deneysel tasarım prototipidir; filtreli LFSR anahtar çizelgesi bağımsız kriptoanalizden geçmemiştir.<br/>
+    • Şifreleme sunucu tarafında çalışır; gerçek hassas verilerinizi girmeyiniz.
     </div>
     """)
 
@@ -2049,15 +2857,21 @@ with st.sidebar:
 # ÜST BANNER VE 3-KARTLI ÜST MENÜ
 # =============================================================================
 
+mds_rozet = (
+    '<span class="pill pill-emerald">MATRİS: 4×4 MDS (DAL=5)</span>'
+    if (h_analiz and h_analiz.get("mds"))
+    else '<span class="pill pill-amber">MATRİS: MDS DEĞİL</span>'
+)
+
 render_html(f"""
 <div class="hero-banner">
-<div class="hero-title">🔐 KMH-128: Modern Klasik–Modern Hibrit Kriptosistem</div>
-<div class="hero-sub">128-bit (4×4) CBC blok şifre mimarisi: Doğrusal Olmayan Filtreli 128-bit LFSR → AES S-Kutusu → GF(2⁸) 4×4 Hill Matrisi + Transpoz.</div>
+<div class="hero-title">🔐 KMH-128: Deneysel Klasik–Modern Hibrit Kriptosistem</div>
+<div class="hero-sub">Eğitim amaçlı 128-bit (4×4) CBC + Encrypt-then-MAC blok şifre prototipi: SHA-256 Yoğurmalı Filtreli 128-bit LFSR → AES S-Kutusu → GF(2⁸) 4×4 MDS Hill + Transpoz.</div>
 <div class="badge-row">
 <span class="pill pill-cyan">BLOK: 128-BIT (4×4 BYTE)</span>
 <span class="pill pill-amber">LFSR: 128-BİT + S-BOX FİLTRE</span>
-<span class="pill pill-emerald">ARİTMETİK: GF(2⁸) mod 0x11B</span>
-<span class="pill pill-indigo">TUR: {tur_sayisi} | KİP: CBC</span>
+{mds_rozet}
+<span class="pill pill-indigo">TUR: {tur_sayisi} | CBC + HMAC-SHA256</span>
 </div>
 </div>
 """)
@@ -2066,11 +2880,19 @@ if mat_hata is not None or hill_A is None:
     st.error(f"Matris Hatası: {mat_hata}")
     st.stop()
 
+hill_tuple = tuple(tuple(satir) for satir in hill_A)
 try:
-    sifreleyici = KMH128(hill_A, lfsr_hex, tur_sayisi=tur_sayisi)
+    sifreleyici = motor_getir(hill_tuple, lfsr_hex.strip().upper(), tur_sayisi)
 except ValueError as err:
     st.error(f"Anahtar Hatası: {err}")
     st.stop()
+
+if not sifreleyici.hill_bilgi["mds"]:
+    render_html("""
+    <div class="warn-callout">
+    <b>⚠️ MDS Uyarısı:</b> Seçili Hill matrisi tersinir ancak <b>MDS (dal sayısı = 5) değil</b>. Zayıf matrisler (ör. birim matris) yayılma gücünü ciddi ölçüde düşürür; tam yayılma için yan menüden <b>📚 AES MDS</b> veya <b>🎲 Rastgele MDS</b> seçebilirsin.
+    </div>
+    """)
 
 render_html('<div class="nav-bar-label">Çalışma Alanı Seçimi</div>')
 NAV_ITEMS = [
@@ -2084,7 +2906,7 @@ for col, (nav_id, nav_label) in zip(nav_cols, NAV_ITEMS):
     col.button(
         nav_label,
         type="primary" if is_active else "secondary",
-        use_container_width=True,
+        width="stretch",
         on_click=sayfa_sec,
         args=(nav_id,),
         key=f"nav_btn_{nav_id}",
@@ -2094,7 +2916,7 @@ render_html('<div class="nav-divider"></div>')
 aktif_sayfa = st.session_state["aktif_sayfa"]
 
 # =============================================================================
-# SAYFA 1: METİN ŞİFRELEME VE ÇÖZME + TAM SİSTEM MİMARİSİ ŞEMASI
+# SAYFA 1: METİN ŞİFRELEME VE ÇÖZME (CBC + ENCRYPT-THEN-MAC)
 # =============================================================================
 
 if aktif_sayfa == "metin":
@@ -2103,111 +2925,180 @@ if aktif_sayfa == "metin":
     col_s, col_c = st.columns(2, gap="large")
 
     with col_s:
-        render_step_header("ŞİFRELEME", "Açık Metinden Şifreli Metne", "128-Bit CBC Kipi", "#22D3EE", "rgba(34,211,238,0.14)")
+        render_step_header(
+            "ŞİFRELEME",
+            "Açık Metinden Doğrulanmış Şifreli Pakete",
+            "CBC + HMAC-SHA256",
+            "#22D3EE",
+            "rgba(34,211,238,0.14)",
+        )
         metin_in = st.text_area(
-            "Açık Metin (Türkçe / UTF-8 destekli)",
+            "Açık Metin (Türkçe / UTF-8, en fazla 5000 karakter)",
             value="Akdeniz Üniversitesi Matematik Bölümü — KMH-128 Projesi",
             height=125,
+            max_chars=5000,
             key="enc_plain_in",
         ) or ""
 
-        if st.button("🚀 Metni 128-Bit CBC ile Şifrele", type="primary", use_container_width=True, key="btn_enc"):
+        if st.button("🚀 Metni CBC + HMAC ile Şifrele", type="primary", width="stretch", key="btn_enc"):
             if not metin_in:
                 st.warning("Lütfen şifrelenecek bir metin gir.")
             else:
                 ham = metin_in.encode("utf-8")
-                iv, ct = sifreleyici.sifrele_cbc(ham)
+                iv, ct, mac_tag = sifreleyici.sifrele_cbc(ham)
                 iv_hex = iv.hex().upper()
                 ct_hex = ct.hex().upper()
+                mac_hex = mac_tag.hex().upper()
+                cig_olcum = cig_etkisi_blok_testi(sifreleyici, deneme_sayisi=64)
 
-                st.session_state["enc_ct_out"] = ct_hex
                 st.session_state["enc_iv_out"] = iv_hex
-                st.session_state["dec_ct_in"] = ct_hex
+                st.session_state["enc_ct_out"] = ct_hex
+                st.session_state["enc_mac_out"] = mac_hex
+                st.session_state["enc_cig_ort"] = cig_olcum["ortalama_%"]
+                st.session_state["enc_cig_p"] = cig_olcum["p_degeri"]
+
                 st.session_state["dec_iv_in"] = iv_hex
+                st.session_state["dec_ct_in"] = ct_hex
+                st.session_state["dec_mac_in"] = mac_hex
                 st.session_state["dec_lfsr_in"] = lfsr_hex.strip().upper()
-                st.session_state["son_cig"] = cig_etkisi_testi(sifreleyici, ham)
+                st.session_state["dec_status"] = ""
+                st.session_state["dec_msg"] = ""
 
         if st.session_state["enc_ct_out"]:
-            st.text_input("Başlangıç Vektörü — IV (Hex, 16 Byte / 128-Bit)", key="enc_iv_out")
-            st.text_area("Şifreli Metin (Hex)", height=115, key="enc_ct_out")
+            st.text_input("Başlangıç Vektörü — IV (Hex, 16 Byte)", key="enc_iv_out")
+            st.text_input("Bütünlük Etiketi — HMAC-SHA256 (Hex, 32 Byte)", key="enc_mac_out")
+            st.text_area("Şifreli Metin (Hex)", height=105, key="enc_ct_out")
+
+            paket_icerik = (
+                f"ALGORITMA: KMH-128 (CBC + HMAC-SHA256)\n"
+                f"TUR: {tur_sayisi}\n"
+                f"IV: {st.session_state['enc_iv_out']}\n"
+                f"HMAC: {st.session_state['enc_mac_out']}\n"
+                f"CIPHERTEXT: {st.session_state['enc_ct_out']}\n"
+            )
+            st.download_button(
+                "💾 Şifreli Paketi (.txt) İndir",
+                data=paket_icerik.encode("utf-8"),
+                file_name="kmh128_sifreli_paket.txt",
+                mime="text/plain",
+                width="stretch",
+                key="dl_enc_pkg",
+            )
+
             mc1, mc2 = st.columns(2)
-            mc1.metric("Çığ Etkisi (1-bit değişim)", f"%{st.session_state['son_cig']:.2f}", "İdeal ~%50")
-            mc2.metric("Çıktı Uzunluğu", f"{len(st.session_state['enc_ct_out']) // 2} Byte", f"{tur_sayisi} Tur · CBC")
+            mc1.metric(
+                "Ham Blok Çığ Etkisi (64 deneme)",
+                f"%{st.session_state['enc_cig_ort']:.2f}",
+                f"p = {st.session_state['enc_cig_p']:.4f}",
+            )
+            mc2.metric(
+                "Şifreli Uzunluk",
+                f"{len(st.session_state['enc_ct_out']) // 2} Byte",
+                f"+32B HMAC · {tur_sayisi} Tur",
+            )
 
     with col_c:
-        render_step_header("ŞİFRE ÇÖZME", "Doğrulama & Hatalı Anahtar Testi", "Tek tıkla test et", "#34D399", "rgba(52,211,153,0.14)")
+        render_step_header(
+            "ŞİFRE ÇÖZME",
+            "HMAC Doğrulama & Müdahale Testi",
+            "Padding Oracle Korumalı",
+            "#34D399",
+            "rgba(52,211,153,0.14)",
+        )
         coz_lfsr = st.text_input("Çözme 128-Bit LFSR Anahtarı (32 Hex)", max_chars=32, key="dec_lfsr_in") or ""
 
-        q1, q2 = st.columns(2)
-        q1.button("✅ Doğru Anahtarı Yükle", use_container_width=True, on_click=dogru_anahtari_yukle, key="btn_ok_key")
-        q2.button("⚠️ 1-Bit Hatalı Anahtar", use_container_width=True, on_click=tek_bit_boz_anahtar, key="btn_bad_key")
+        q1, q2, q3 = st.columns(3, gap="small")
+        q1.button("✅ Doğruları Yükle", width="stretch", on_click=dogru_degerleri_yukle, key="btn_ok_key")
+        q2.button("⚠️ Anahtar 1-Bit", width="stretch", on_click=tek_bit_boz_anahtar, key="btn_bad_key")
+        q3.button("🧪 IV 1-Bit Boz", width="stretch", on_click=tek_bit_boz_iv, key="btn_bad_iv")
 
-        ct_hex_in = st.text_area("Şifreli Metin (Hex)", height=115, key="dec_ct_in") or ""
-        iv_hex_in = st.text_input("Başlangıç Vektörü — IV (Hex, 16 Byte)", key="dec_iv_in") or ""
+        ct_hex_in = st.text_area("Şifreli Metin (Hex)", height=105, max_chars=24000, key="dec_ct_in") or ""
+        iv_hex_in = st.text_input("Başlangıç Vektörü — IV (Hex, 16 Byte)", max_chars=32, key="dec_iv_in") or ""
+        mac_hex_in = st.text_input("Bütünlük Etiketi — HMAC-SHA256 (Hex, 32 Byte)", max_chars=64, key="dec_mac_in") or ""
 
-        if st.button("🔓 Şifreyi Çöz ve Doğrula", type="primary", use_container_width=True, key="btn_dec"):
-            if not ct_hex_in.strip() or not iv_hex_in.strip():
-                st.warning("Önce sol taraftan bir metin şifrele (Şifreli metin ve 16-byte IV gereklidir).")
+        if st.button("🔓 Bütünlüğü Doğrula ve Şifreyi Çöz", type="primary", width="stretch", key="btn_dec"):
+            if not ct_hex_in.strip() or not iv_hex_in.strip() or not mac_hex_in.strip():
+                st.session_state["dec_status"] = "warn"
+                st.session_state["dec_msg"] = "Önce sol taraftan bir metin şifrele (Şifreli metin, IV ve HMAC etiketi gereklidir)."
             else:
                 try:
-                    cozucu = KMH128(hill_A, coz_lfsr, tur_sayisi=tur_sayisi)
+                    cozucu = motor_getir(hill_tuple, coz_lfsr.strip().upper(), tur_sayisi)
                     ct_bytelar = bytes.fromhex(ct_hex_in.strip())
                     iv_bytelar = bytes.fromhex(iv_hex_in.strip())
-                    cozulmus = cozucu.coz_cbc(ct_bytelar, iv_bytelar).decode("utf-8")
+                    mac_bytelar = bytes.fromhex(mac_hex_in.strip())
+                    cozulmus = cozucu.coz_cbc(ct_bytelar, iv_bytelar, mac_bytelar).decode("utf-8")
                     st.session_state["dec_plain_out"] = cozulmus
-                    st.success("✓ Şifre başarıyla çözüldü ve bütünlük doğrulandı!")
-                    st.text_area("Çözülen Açık Metin", height=110, key="dec_plain_out")
-                except Exception as exc:
-                    st.error(f"✗ Şifre çözülemedi (Yanlış anahtar, yanlış IV veya bozulmuş veri): {exc}")
+                    st.session_state["dec_status"] = "ok"
+                    st.session_state["dec_msg"] = "✓ HMAC-SHA256 bütünlüğü doğrulandı ve şifre başarıyla çözüldü!"
+                except Exception:
+                    st.session_state["dec_plain_out"] = ""
+                    st.session_state["dec_status"] = "err"
+                    st.session_state["dec_msg"] = (
+                        "✗ Doğrulama başarısız: anahtar, IV, bütünlük etiketi (HMAC) veya şifreli veri hatalı."
+                    )
+
+        if st.session_state["dec_status"] == "ok":
+            st.success(st.session_state["dec_msg"])
+            st.code(st.session_state["dec_plain_out"], language=None)
+            st.download_button(
+                "💾 Çözülen Metni (.txt) İndir",
+                data=st.session_state["dec_plain_out"].encode("utf-8"),
+                file_name="kmh128_cozulen_metin.txt",
+                mime="text/plain",
+                width="stretch",
+                key="dl_dec_plain",
+            )
+        elif st.session_state["dec_status"] == "err":
+            st.error(st.session_state["dec_msg"])
+        elif st.session_state["dec_status"] == "warn":
+            st.warning(st.session_state["dec_msg"])
 
 # =============================================================================
-# SAYFA 2: ADIM ADIM ANLATIM (4 AŞAMALI FERAH SUNUM MODU)
+# SAYFA 2: ADIM ADIM ANLATIM (FERAH SUNUM MODU — METİN SADECE 1. AŞAMADA)
 # =============================================================================
 
 elif aktif_sayfa == "adim":
-    c_metin, c_bicim = st.columns([3, 1], gap="medium")
-    with c_metin:
-        iz_metin = st.text_input(
-            "İncelenecek Açık Metin (Örn: 1 blokluk kısa bir metin)",
-            value="Akdeniz Kripto!",
-            key="trace_text_in",
-        ) or ""
-    with c_bicim:
-        bicim_sec = st.radio(
-            "Matris Gösterimi",
-            options=["Hex (00–FF)", "Ondalık (0–255)"],
-            key="trace_fmt_radio",
-        ) or "Hex (00–FF)"
-    bicim = "hex" if bicim_sec.startswith("Hex") else "dec"
+    ASAMALAR = [
+        (1, "1️⃣  Metin & 128b Blok"),
+        (2, "2️⃣  GF(2⁸) Hill & LFSR"),
+        (3, "3️⃣  Şifreleme Adımları"),
+        (4, "4️⃣  Şifre Çözme Adımları"),
+    ]
+    st_cols = st.columns(4, gap="small")
+    aktif_asama = int(st.session_state["aktif_asama"])
+    for col, (a_no, a_lbl) in zip(st_cols, ASAMALAR):
+        col.button(
+            a_lbl,
+            type="primary" if aktif_asama == a_no else "secondary",
+            width="stretch",
+            on_click=asama_sec,
+            args=(a_no,),
+            key=f"stage_btn_{a_no}",
+        )
+
+    render_html(f"""
+    <div class="progress-track">
+    <div class="progress-fill" style="width:{aktif_asama * 25}%;"></div>
+    </div>
+    """)
+
+    # Açık metin giriş kutusu YALNIZCA 1. aşamada gösterilir; diğer aşamalarda hafızadan okunur
+    if aktif_asama == 1:
+        girilen = st.text_input(
+            "İncelenecek Açık Metin (Örn: 1 blokluk kısa metin, maks. 64 karakter)",
+            value=str(st.session_state["trace_text_val"]),
+            max_chars=64,
+            key="trace_text_widget",
+            on_change=trace_text_degisti,
+        )
+        st.session_state["trace_text_val"] = str(girilen or "")
+
+    iz_metin = str(st.session_state["trace_text_val"])
 
     if not iz_metin:
-        st.warning("Adımları görmek için yukarıya kısa bir metin yaz.")
+        st.warning("Adımları incelemek için 1. aşamadan kısa bir açık metin gir.")
     else:
-        iz = sifreleyici.tam_iz_olustur(iz_metin.encode("utf-8"))
-
-        ASAMALAR = [
-            (1, "1️⃣  Metin & 128b Blok"),
-            (2, "2️⃣  GF(2⁸) Hill & LFSR"),
-            (3, "3️⃣  Şifreleme Adımları"),
-            (4, "4️⃣  Şifre Çözme Adımları"),
-        ]
-        st_cols = st.columns(4, gap="small")
-        aktif_asama = int(st.session_state["aktif_asama"])
-        for col, (a_no, a_lbl) in zip(st_cols, ASAMALAR):
-            col.button(
-                a_lbl,
-                type="primary" if aktif_asama == a_no else "secondary",
-                use_container_width=True,
-                on_click=asama_sec,
-                args=(a_no,),
-                key=f"stage_btn_{a_no}",
-            )
-
-        render_html(f"""
-        <div class="progress-track">
-        <div class="progress-fill" style="width:{aktif_asama * 25}%;"></div>
-        </div>
-        """)
+        iz = sifreleyici.tam_iz_olustur(iz_metin.encode("utf-8"), iv=aktif_iv_bytelar)
 
         if aktif_asama == 1:
             render_step_header(
@@ -2221,17 +3112,23 @@ elif aktif_sayfa == "adim":
 
         elif aktif_asama == 2:
             hb = sifreleyici.hill_bilgi
+            mds_durum = (
+                '<span style="color:#6EE7B7;font-weight:800;">EVET (Tüm 69 alt matris tersinir · Dal sayısı = 5)</span>'
+                if hb["mds"]
+                else '<span style="color:#FDE68A;font-weight:800;">HAYIR (Bazı alt matrislerin determinantı 0 · Yayılma zayıf)</span>'
+            )
             render_step_header(
                 "BÖLÜM A",
-                "4×4 Hill Matrisinin GF(2⁸) Üzerinde Tersinirlik İspatı",
+                "4×4 Hill Matrisinin GF(2⁸) Üzerinde Tersinirlik ve MDS İspatı",
                 "İndirgenemez Polinom: p(x) = x⁸ + x⁴ + x³ + x + 1 (0x11B)",
                 "#FB7185",
                 "rgba(251,113,133,0.16)",
             )
             render_html(f"""
             <div class="formula-callout">
-            • <b>Sonlu Cisim Avantajı:</b> GF(2⁸) bir cisim olduğu için 0 dışındaki her elemanın çarpımsal tersi vardır; dolayısıyla bir 4×4 matrisin tersinir olması için yalnızca <b>det(A) ≠ 0</b> yeterlidir.<br/>
+            • <b>Sonlu Cisim Avantajı:</b> GF(2⁸) bir cisim olduğu için 0 dışındaki her elemanın çarpımsal tersi vardır; tersinirlik için <b>det(A) ≠ 0</b> yeterlidir.<br/>
             • <b>Determinant (GF2⁸):</b> det(A) = <span class="mono">0x{hb['det_gf']:02X} ({hb['det_gf']})</span> ≠ 0 → Gauss-Jordan elemesiyle <span class="mono">A⁻¹</span> benzersiz olarak hesaplanır.<br/>
+            • <b>MDS (Maksimum Yayılma) Özelliği:</b> {mds_durum}<br/>
             • <b>Birim Matris Doğrulaması:</b> GF(2⁸) üzerinde <span class="mono">A ⊗ A⁻¹ = I₄</span> sağlandığı hemen aşağıda doğrulanmıştır.
             </div>
             """)
@@ -2248,7 +3145,7 @@ elif aktif_sayfa == "adim":
             render_step_header(
                 "BÖLÜM B",
                 f"128-Bit Doğrusal Olmayan Filtreli LFSR (K₁ .. K{tur_sayisi + 1})",
-                "Her tur anahtarı 16 byte = 4×4 matris",
+                "Animasyonlu Geri Besleme + S-Kutusu Filtresi",
                 "#FBBF24",
                 "rgba(251,191,36,0.16)",
             )
@@ -2259,14 +3156,15 @@ elif aktif_sayfa == "adim":
             if blok_sayisi > 1:
                 if int(st.session_state.get("enc_blk_sel", 1)) > blok_sayisi:
                     st.session_state["enc_blk_sel"] = 1
-                secili_no = int(
-                    st.selectbox(
-                        f"Yolculuğunu izlemek istediğin 128-bit bloğu seç (Toplam {blok_sayisi} blok):",
-                        options=list(range(1, blok_sayisi + 1)),
-                        format_func=lambda b: f"Blok {b} / {blok_sayisi}  →  Açık Hex: {iz['bloklar'][b - 1]['acik_blok'].hex().upper()}",
-                        key="enc_blk_sel",
-                    )
-                    or 1
+                secili_no = int(st.session_state["enc_blk_sel"])
+                render_chip_selector(
+                    baslik=f"İncelenecek 128-Bit Blok (Toplam {blok_sayisi} Blok)",
+                    secenekler=[(f"Blok {b}", b) for b in range(1, blok_sayisi + 1)],
+                    secili_deger=secili_no,
+                    on_select=blok_sec,
+                    key_prefix="enc_blk",
+                    extra_args=("enc_blk_sel",),
+                    per_row=6,
                 )
             else:
                 secili_no = 1
@@ -2279,14 +3177,15 @@ elif aktif_sayfa == "adim":
             if blok_sayisi > 1:
                 if int(st.session_state.get("dec_blk_sel", 1)) > blok_sayisi:
                     st.session_state["dec_blk_sel"] = 1
-                secili_no = int(
-                    st.selectbox(
-                        f"Geri çözümünü izlemek istediğin 128-bit bloğu seç (Toplam {blok_sayisi} blok):",
-                        options=list(range(1, blok_sayisi + 1)),
-                        format_func=lambda b: f"Blok {b} / {blok_sayisi}  →  Şifreli Hex: {iz['bloklar'][b - 1]['sifreli_blok'].hex().upper()}",
-                        key="dec_blk_sel",
-                    )
-                    or 1
+                secili_no = int(st.session_state["dec_blk_sel"])
+                render_chip_selector(
+                    baslik=f"Çözülecek 128-Bit Blok (Toplam {blok_sayisi} Blok)",
+                    secenekler=[(f"Blok {b}", b) for b in range(1, blok_sayisi + 1)],
+                    secili_deger=secili_no,
+                    on_select=blok_sec,
+                    key_prefix="dec_blk",
+                    extra_args=("dec_blk_sel",),
+                    per_row=6,
                 )
             else:
                 secili_no = 1
@@ -2309,7 +3208,7 @@ elif aktif_sayfa == "adim":
         if aktif_asama > 1:
             prev_c.button(
                 f"◀ Önceki Aşama ({aktif_asama - 1}/4)",
-                use_container_width=True,
+                width="stretch",
                 on_click=asama_sec,
                 args=(aktif_asama - 1,),
                 key="btn_stage_prev",
@@ -2323,87 +3222,284 @@ elif aktif_sayfa == "adim":
             next_c.button(
                 f"Sonraki Aşama ({aktif_asama + 1}/4) ▶",
                 type="primary",
-                use_container_width=True,
+                width="stretch",
                 on_click=asama_sec,
                 args=(aktif_asama + 1,),
                 key="btn_stage_next",
             )
 
 # =============================================================================
-# SAYFA 3: İSTATİSTİKSEL VE FREKANS ANALİZİ TESTLERİ
+# SAYFA 3: İSTATİSTİKSEL TESTLER (NIST SP 800-22 TARZI p-DEĞERLERİ + TUR-ÇIĞ)
 # =============================================================================
 
 elif aktif_sayfa == "test":
     render_step_header(
-        "GÜVENLİK ANALİZİ",
-        "Ders Notundaki Rastgelelik ve Frekans Analizi Testleri (KMH-128)",
-        "Dengelilik · Run Sayısı · Otokorelasyon · Çığ Etkisi",
+        "GÜVENLİK & İSTATİSTİK ANALİZİ",
+        "NIST SP 800-22 Tarzı p-Değerli Testler ve Ham Blok Çığ Analizi",
+        "α = 0.01 · Monobit · Runs · Byte χ² · Otokorelasyon · Tur–Çığ Eğrisi",
         "#34D399",
         "rgba(52,211,153,0.16)",
     )
     test_metni = st.text_area(
-        "Analiz Edilecek Metin",
+        "Analiz Edilecek Metin (Ki-Kare için ≥ 1280 byte önerilir, maks. 5000 karakter)",
         value=(
             "Akdeniz Üniversitesi Matematik Bölümü Kriptografiye Giriş dersi projesi: "
-            "KMH-128 hibrit kriptosistemi 128-bit blok boyutu, 128-bit doğrusal olmayan "
-            "filtreli LFSR, AES S-Kutusu, GF(2^8) üzerinde 4x4 Hill matrisi ve 10 tur CBC "
-            "zincirlemesi ile modern kriptografik güvenlik standartlarını hedefler. "
-        ) * 3,
+            "KMH-128 hibrit blok şifre prototipi 128-bit blok boyutu, SHA-256 tohumlu "
+            "filtreli LFSR, AES S-Kutusu, GF(2^8) üzerinde 4x4 MDS Hill matrisi ve CBC + "
+            "HMAC-SHA256 mimarisi ile deneysel kriptografik analiz sunar. "
+        ) * 6,
         height=125,
+        max_chars=5000,
         key="stat_in",
     ) or ""
 
-    if st.button("📈 Güvenlik Karnesini Oluştur", type="primary", key="btn_stat"):
+    if st.button("📈 İstatistiksel Raporu ve Tur–Çığ Grafiğini Oluştur", type="primary", key="btn_stat"):
         if not test_metni.strip():
             st.warning("Test için bir metin gir.")
         else:
             ham_t = test_metni.encode("utf-8")
-            _, ct_t = sifreleyici.sifrele_cbc(ham_t)
-            sonuc = istatistiksel_testler(ct_t)
-            cig = cig_etkisi_testi(sifreleyici, ham_t)
+            _, ct_t = sifreleyici.sifrele_cbc_ham(ham_t)
+            sonuc = istatistiksel_testler(ct_t, alpha=0.01)
+            cig_blok = cig_etkisi_blok_testi(sifreleyici, deneme_sayisi=128, alpha=0.01)
+            egri = tur_cig_egri_getir(hill_tuple, lfsr_hex.strip().upper(), maks_tur=10, deneme_sayisi=64)
+            st.session_state["test_rapor"] = {
+                "ham": ham_t,
+                "ct": ct_t,
+                "sonuc": sonuc,
+                "cig_blok": cig_blok,
+                "egri": egri,
+                "tur": tur_sayisi,
+            }
 
-            m1, m2, m3, m4 = st.columns(4)
-            m1.metric("Dengelilik (1 Oranı)", f"%{sonuc['bir_orani_%']}", f"1: {sonuc['bir_sayisi']} / 0: {sonuc['sifir_sayisi']}")
-            m2.metric("Run Sayısı", f"{sonuc['run_sayisi']}", f"Beklenen: {sonuc['beklenen_run']:.0f}")
-            m3.metric("Çığ Etkisi (1-bit)", f"%{cig:.2f}", "İdeal ~%50")
-            m4.metric("Toplam Şifreli Bit", f"{sonuc['toplam_bit']} bit", f"{tur_sayisi} Tur · CBC")
+    rapor = st.session_state.get("test_rapor")
+    if rapor is not None:
+        sonuc = rapor["sonuc"]
+        cig_blok = rapor["cig_blok"]
+        egri = rapor["egri"]
+        rapor_tur = int(rapor["tur"])
 
-            denge_ok = 45.0 <= sonuc["bir_orani_%"] <= 55.0
-            run_sapma = abs(sonuc["run_sayisi"] - sonuc["beklenen_run"]) / sonuc["beklenen_run"]
-            run_ok = run_sapma <= 0.12
-            cig_ok = 44.0 <= cig <= 56.0
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric(
+            "Monobit (1 Oranı)",
+            f"%{sonuc['bir_orani_%']}",
+            f"p = {sonuc['monobit_p']:.4f} (α=0.01)",
+        )
+        m2.metric(
+            "Runs (Koşu Sayısı)",
+            f"{sonuc['run_sayisi']}",
+            f"Beklenen: {sonuc['beklenen_run']:.0f} · p = {sonuc['runs_p']:.4f}",
+        )
+        m3.metric(
+            "Byte χ² (df=255)",
+            f"{sonuc['chi2_degeri']:.1f}",
+            f"p = {sonuc['chi2_p']:.4f}",
+        )
+        m4.metric(
+            f"Ham Blok Çığ (R={rapor_tur})",
+            f"%{cig_blok['ortalama_%']:.2f}",
+            f"±{cig_blok['std_%']:.2f}% · p = {cig_blok['p_degeri']:.4f}",
+        )
 
+        render_html(f"""
+        <div class="glass-card">
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px;">
+        <span style="font-weight:800;color:#F8FAFC;margin-right:4px;">İstatistiksel Karne (α = 0.01):</span>
+        <span class="pill {'pill-emerald' if sonuc['monobit_gecti'] else 'pill-rose'}">{'✓' if sonuc['monobit_gecti'] else '✗'} Monobit (p={sonuc['monobit_p']:.4f})</span>
+        <span class="pill {'pill-emerald' if sonuc['runs_gecti'] else 'pill-rose'}">{'✓' if sonuc['runs_gecti'] else '✗'} Runs (p={sonuc['runs_p']:.4f})</span>
+        <span class="pill {'pill-emerald' if sonuc['chi2_gecti'] else 'pill-rose'}">{'✓' if sonuc['chi2_gecti'] else '✗'} Byte χ² (p={sonuc['chi2_p']:.4f})</span>
+        <span class="pill {'pill-emerald' if cig_blok['gecti'] else 'pill-rose'}">{'✓' if cig_blok['gecti'] else '✗'} Ham Blok Çığ (p={cig_blok['p_degeri']:.4f})</span>
+        </div>
+        <div style="font-size:0.83rem;color:#CBD5E1;line-height:1.5;">
+        <b>Önemli Akademik Not:</b> Bu testleri geçmek bir şifrenin güvenliği için <b>gerekli ama yeterli değildir</b>; yalnızca çıktıda bariz bir istatistiksel sapma olmadığını gösterir (örneğin 1 turluk zayıf bir şifre bile CBC zinciri altında Monobit/Runs testlerinden geçebilir, ancak ham blok çığ grafiğinde zayıflığı açıkça ortaya çıkar).
+        </div>
+        </div>
+        """)
+
+        if not sonuc["chi2_yeterli_orneklem"]:
             render_html(f"""
-            <div class="glass-card" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
-            <span style="font-weight:800;color:#F8FAFC;margin-right:6px;">Otomatik Test Karnesi:</span>
-            <span class="pill {'pill-emerald' if denge_ok else 'pill-amber'}">{'✓' if denge_ok else '•'} Dengelilik: {'BAŞARILI' if denge_ok else 'SINIRDA'}</span>
-            <span class="pill {'pill-emerald' if run_ok else 'pill-amber'}">{'✓' if run_ok else '•'} Run Sayısı: {'BAŞARILI' if run_ok else 'SINIRDA'}</span>
-            <span class="pill {'pill-emerald' if cig_ok else 'pill-amber'}">{'✓' if cig_ok else '•'} Çığ Etkisi: {'BAŞARILI' if cig_ok else 'SINIRDA'}</span>
+            <div class="warn-callout">
+            <b>ℹ️ Örneklem Boyutu Notu:</b> Şifreli çıktı şu an <b>{sonuc['toplam_byte']} byte</b>. 256 kategorili Byte χ² testinin istatistiksel geçerliliği için en az <b>1280 byte</b> (kategori başına ≥ 5 beklenen gözlem) önerilir.
             </div>
             """)
 
-            st.markdown("#### Frekans Analizine Karşı Direnç (Byte Sıklık Dağılımı)")
-            f_fr = frekans_grafigi_ciz(ham_t, ct_t)
-            st.pyplot(f_fr)
-            plt.close(f_fr)
+        st.markdown("#### 1. Tur Sayısına Göre Ham 128-Bit Blok Çığ Etkisi (CBC Şişirmesi Olmadan)")
+        f_tur = tur_cig_grafigi_ciz(egri, rapor_tur)
+        st.pyplot(f_tur)
+        plt.close(f_tur)
 
-            st.markdown("#### Otokorelasyon Testi — $C(\\tau)$ (İdeal: 0'a yakın)")
-            ac = sonuc["otokorelasyon"]
-            ac_rows = "".join(
-                f"<tr><td style='font-weight:700;'>τ = {tau}</td>"
-                f"<td style='color:#67E8F9;font-weight:800;font-size:1.02rem;'>{val:+.4f}</td>"
-                f"<td><span class='pill {'pill-emerald' if abs(val) < 0.08 else 'pill-amber'}'>"
-                f"{'✓ Düşük İlinti' if abs(val) < 0.08 else 'Orta İlinti'}</span></td></tr>"
-                for tau, val in ac.items()
-            )
-            render_html(f"""
-            <div class="pro-table-wrap" style="max-width:560px;">
-            <table class="pro-table">
-            <thead><tr><th>Kaydırma Miktarı (τ)</th><th>Otokorelasyon C(τ)</th><th>Değerlendirme</th></tr></thead>
-            <tbody>{ac_rows}</tbody>
-            </table>
-            </div>
-            """)
+        st.markdown("#### 2. Byte Sıklık Dağılımı (Açık Metin vs. Şifreli Metin)")
+        f_fr = frekans_grafigi_ciz(rapor["ham"], rapor["ct"], sonuc["chi2_p"])
+        st.pyplot(f_fr)
+        plt.close(f_fr)
 
-# Açılır menüleri salt-okunur kilitle ve gerekiyorsa sayfayı en yukarı kaydır
-sayfa_araclari_calistir(bool(st.session_state.pop("yukari_kaydir", False)))
+        st.markdown("#### 3. Otokorelasyon Z-Testi — $C(\\tau)$ ($\\alpha = 0.01$)")
+        ac = sonuc["otokorelasyon"]
+        ac_rows = "".join(
+            f"<tr><td style='font-weight:700;'>τ = {tau}</td>"
+            f"<td style='color:#67E8F9;font-weight:800;font-size:1rem;'>{info['deger']:+.4f}</td>"
+            f"<td style='color:#E2E8F0;font-weight:700;'>{info['p_degeri']:.4f}</td>"
+            f"<td><span class='pill {'pill-emerald' if info['gecti'] else 'pill-rose'}'>"
+            f"{'✓ p ≥ 0.01 (Anlamlı sapma yok)' if info['gecti'] else '✗ p < 0.01 (Sapma var)'}</span></td></tr>"
+            for tau, info in ac.items()
+        )
+        render_html(f"""
+        <div class="pro-table-wrap" style="max-width:660px;">
+        <table class="pro-table">
+        <thead><tr><th>Kaydırma (τ)</th><th>C(τ)</th><th>p-Değeri</th><th>Değerlendirme</th></tr></thead>
+        <tbody>{ac_rows}</tbody>
+        </table>
+        </div>
+        """)
+def tam_ekran_simgesi_ekle() -> None:
+    """Bilgisayar ve mobil için sağ üst köşeye sade tam ekran simgesi ekler."""
+    import streamlit.components.v1 as components
+
+    components.html(
+        r"""
+        <script>
+        (function () {
+            const pWin = window.parent;
+            const pDoc = pWin.document;
+            if (!pDoc || !pDoc.body) return;
+
+            const ICON_ENTER = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
+            const ICON_EXIT = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
+
+            if (!pDoc.getElementById('kmh-fs-style')) {
+                const st = pDoc.createElement('style');
+                st.id = 'kmh-fs-style';
+                st.textContent = `
+                    #kmh-fs-btn {
+                        position: fixed;
+                        top: 62px;
+                        right: 14px;
+                        z-index: 999999;
+                        width: 36px;
+                        height: 36px;
+                        border-radius: 10px;
+                        border: 1px solid rgba(148, 163, 184, 0.30);
+                        background: rgba(15, 23, 42, 0.72);
+                        backdrop-filter: blur(8px);
+                        -webkit-backdrop-filter: blur(8px);
+                        color: #CBD5E1;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        cursor: pointer;
+                        padding: 0;
+                        opacity: 0.72;
+                        transition: opacity 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.18s ease, top 0.18s ease;
+                        -webkit-tap-highlight-color: transparent;
+                    }
+                    #kmh-fs-btn:hover {
+                        opacity: 1;
+                        color: #67E8F9;
+                        border-color: rgba(103, 232, 249, 0.65);
+                        transform: scale(1.05);
+                    }
+                    body.kmh-fs-active #kmh-fs-btn {
+                        top: 12px;
+                        background: rgba(8, 145, 178, 0.30);
+                        border-color: rgba(103, 232, 249, 0.75);
+                        color: #FFFFFF;
+                        opacity: 0.88;
+                    }
+                    body.kmh-fs-active [data-testid="stHeader"] {
+                        background: transparent !important;
+                        pointer-events: none !important;
+                    }
+                    body.kmh-fs-active [data-testid="stHeader"] button {
+                        pointer-events: auto !important;
+                    }
+                    body.kmh-fs-active [data-testid="stToolbar"],
+                    body.kmh-fs-active [data-testid="stDecoration"],
+                    body.kmh-fs-active footer {
+                        display: none !important;
+                    }
+                    body.kmh-fs-active .block-container {
+                        padding-top: 1rem !important;
+                        max-width: 100% !important;
+                    }
+                `;
+                pDoc.head.appendChild(st);
+            }
+
+            function isNativeFs() {
+                return !!(
+                    pDoc.fullscreenElement ||
+                    pDoc.webkitFullscreenElement ||
+                    pDoc.mozFullScreenElement ||
+                    pDoc.msFullscreenElement
+                );
+            }
+
+            function syncBtn(btn) {
+                const active = isNativeFs() || pDoc.body.classList.contains('kmh-fs-active');
+                btn.innerHTML = active ? ICON_EXIT : ICON_ENTER;
+                btn.title = active ? 'Tam ekrandan çık' : 'Tam ekran';
+                btn.setAttribute('aria-label', btn.title);
+            }
+
+            let btn = pDoc.getElementById('kmh-fs-btn');
+            if (!btn) {
+                btn = pDoc.createElement('button');
+                btn.id = 'kmh-fs-btn';
+                btn.type = 'button';
+                pDoc.body.appendChild(btn);
+
+                btn.addEventListener('click', function () {
+                    const root = pDoc.documentElement;
+                    const active = isNativeFs() || pDoc.body.classList.contains('kmh-fs-active');
+
+                    if (active) {
+                        pDoc.body.classList.remove('kmh-fs-active');
+                        if (isNativeFs()) {
+                            const exitFn =
+                                pDoc.exitFullscreen ||
+                                pDoc.webkitExitFullscreen ||
+                                pDoc.mozCancelFullScreen ||
+                                pDoc.msExitFullscreen;
+                            if (exitFn) {
+                                try { exitFn.call(pDoc); } catch (e) {}
+                            }
+                        }
+                        syncBtn(btn);
+                        return;
+                    }
+
+                    pDoc.body.classList.add('kmh-fs-active');
+                    const reqFn =
+                        root.requestFullscreen ||
+                        root.webkitRequestFullscreen ||
+                        root.mozRequestFullScreen ||
+                        root.msRequestFullscreen;
+                    if (reqFn) {
+                        try {
+                            const res = reqFn.call(root);
+                            if (res && typeof res.catch === 'function') {
+                                res.catch(function () {});
+                            }
+                        } catch (e) {}
+                    }
+                    syncBtn(btn);
+                });
+
+                ['fullscreenchange', 'webkitfullscreenchange', 'mozfullscreenchange'].forEach(function (ev) {
+                    pDoc.addEventListener(ev, function () {
+                        if (!isNativeFs()) {
+                            pDoc.body.classList.remove('kmh-fs-active');
+                        }
+                        syncBtn(btn);
+                    });
+                });
+            }
+
+            syncBtn(btn);
+        })();
+        </script>
+        """,
+        height=0,
+    )
+
+
+tam_ekran_simgesi_ekle()
