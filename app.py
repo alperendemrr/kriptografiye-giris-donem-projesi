@@ -22,6 +22,7 @@ from hibrit_sifre import (
     rastgele_mds_matris_uret,
     tur_cig_analizi,
 )
+from tema import profesyonel_tema_uygula
 
 st.set_page_config(
     page_title="KMH-128 | Hibrit CBC Kriptosistem Prototipi",
@@ -1039,6 +1040,8 @@ h1, h2, h3, h4, h5 {
 def render_html(html_str: str) -> None:
     cleaned = "\n".join(line.strip() for line in html_str.splitlines() if line.strip())
     st.markdown(cleaned, unsafe_allow_html=True)
+from tema import profesyonel_tema_uygula
+profesyonel_tema_uygula()
 
 
 render_html(CUSTOM_CSS)
@@ -2863,18 +2866,8 @@ mds_rozet = (
     else '<span class="pill pill-amber">MATRİS: MDS DEĞİL</span>'
 )
 
-render_html(f"""
-<div class="hero-banner">
-<div class="hero-title">🔐 KMH-128: Deneysel Klasik–Modern Hibrit Kriptosistem</div>
-<div class="hero-sub">Eğitim amaçlı 128-bit (4×4) CBC + Encrypt-then-MAC blok şifre prototipi: SHA-256 Yoğurmalı Filtreli 128-bit LFSR → AES S-Kutusu → GF(2⁸) 4×4 MDS Hill + Transpoz.</div>
-<div class="badge-row">
-<span class="pill pill-cyan">BLOK: 128-BIT (4×4 BYTE)</span>
-<span class="pill pill-amber">LFSR: 128-BİT + S-BOX FİLTRE</span>
-{mds_rozet}
-<span class="pill pill-indigo">TUR: {tur_sayisi} | CBC + HMAC-SHA256</span>
-</div>
-</div>
-""")
+from tema import ust_hero_ciz
+ust_hero_ciz()
 
 if mat_hata is not None or hill_A is None:
     st.error(f"Matris Hatası: {mat_hata}")
@@ -3408,7 +3401,4 @@ def tam_ekran_simgesi_ekle() -> None:
         """,
         height=0,
     )
-
-from tema import profesyonel_tema_uygula
-profesyonel_tema_uygula()
 tam_ekran_simgesi_ekle()
