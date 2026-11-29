@@ -1,6 +1,3 @@
-import time
-from typing import Optional
-
 import streamlit as st
 import streamlit.components.v1 as components
 
@@ -96,6 +93,7 @@ def profesyonel_tema_uygula() -> None:
             animation: kmhAurora 22s ease-in-out infinite !important;
         }
 
+        /* Üst cam şerit (Tam ekran kuralını ezmez) */
         body:not(.kmh-fs-active) [data-testid="stHeader"] {
             background: rgba(3, 7, 18, 0.68) !important;
             backdrop-filter: blur(16px) saturate(150%) !important;
@@ -107,14 +105,10 @@ def profesyonel_tema_uygula() -> None:
             padding-top: 2.3rem !important;
             padding-bottom: 3.4rem !important;
             max-width: 1400px !important;
+            animation: kmhFadeUp 0.35s cubic-bezier(0.22, 1, 0.36, 1);
         }
-        [data-stale="true"],
-        .stale-element {
-            opacity: 1 !important;
-            transition: none !important;
-        }
- 
 
+        /* Gizli 0px bileşen iframe'leri boşluk yapmasın */
         iframe[height="0"] {
             height: 0 !important;
             min-height: 0 !important;
@@ -329,7 +323,7 @@ def profesyonel_tema_uygula() -> None:
             margin-top: 3px !important;
         }
 
-        /* ===== BUTONLAR ===== */
+        /* ===== BUTONLAR (TÜM STREAMLIT SÜRÜMLERİYLE UYUMLU) ===== */
         .stButton > button,
         .stDownloadButton > button {
             position: relative !important;
@@ -348,6 +342,7 @@ def profesyonel_tema_uygula() -> None:
             transform: scale(0.982) !important;
         }
 
+        /* Ana Eylem Butonları (Primary) */
         .stButton > button[kind="primary"],
         .stButton > button[data-testid="stBaseButton-primary"] {
             background: linear-gradient(135deg, #0891B2 0%, #2563EB 50%, #4F46E5 100%) !important;
@@ -388,6 +383,7 @@ def profesyonel_tema_uygula() -> None:
             animation: kmhShimmer 0.75s ease forwards;
         }
 
+        /* İkincil Butonlar (Secondary) */
         .stButton > button[kind="secondary"],
         .stButton > button[data-testid="stBaseButton-secondary"],
         .stDownloadButton > button {
@@ -407,7 +403,7 @@ def profesyonel_tema_uygula() -> None:
             box-shadow: 0 10px 22px -10px rgba(34, 211, 238, 0.42) !important;
         }
 
-        /* ===== RADYO SEÇİCİLERİ ===== */
+        /* ===== RADYO SEÇİCİLERİ (MODERN SEÇİLEBİLİR PILL KARTLAR) ===== */
         [data-testid="stRadio"] [role="radiogroup"] {
             gap: 6px !important;
         }
@@ -654,6 +650,7 @@ def profesyonel_tema_uygula() -> None:
             const pDoc = pWin.document;
             if (!pDoc || !pDoc.body) return;
 
+            /* 1) Üst İnce Kaydırma İlerleme Çubuğu */
             let bar = pDoc.getElementById('kmh-scroll-bar');
             if (!bar) {
                 bar = pDoc.createElement('div');
@@ -667,382 +664,37 @@ def profesyonel_tema_uygula() -> None:
                 pDoc.body.appendChild(bar);
             }
 
-            if (!pWin.__kmhProFxBound) {
-                pWin.__kmhProFxBound = true;
+            if (pWin.__kmhProFxBound) return;
+            pWin.__kmhProFxBound = true;
 
-                const TARGET_SEL = '.glass-card, [data-testid="stMetric"], .step-frame-header';
-                pDoc.addEventListener('pointermove', function (e) {
-                    const el = e.target && e.target.closest ? e.target.closest(TARGET_SEL) : null;
-                    if (!el) return;
-                    const rect = el.getBoundingClientRect();
-                    el.style.setProperty('--mx', (e.clientX - rect.left) + 'px');
-                    el.style.setProperty('--my', (e.clientY - rect.top) + 'px');
-                }, { passive: true });
+            /* 2) Fare Takipli Spotlight Işık Efekti (Linear / Raycast Tarzı) */
+            const TARGET_SEL = '.glass-card, [data-testid="stMetric"], .step-frame-header';
+            pDoc.addEventListener('pointermove', function (e) {
+                const el = e.target && e.target.closest ? e.target.closest(TARGET_SEL) : null;
+                if (!el) return;
+                const rect = el.getBoundingClientRect();
+                el.style.setProperty('--mx', (e.clientX - rect.left) + 'px');
+                el.style.setProperty('--my', (e.clientY - rect.top) + 'px');
+            }, { passive: true });
 
-                function updateScrollBar() {
-                    const scroller =
-                        pDoc.querySelector('[data-testid="stAppViewContainer"]') ||
-                        pDoc.querySelector('[data-testid="stMain"]') ||
-                        pDoc.querySelector('section.main') ||
-                        pDoc.documentElement;
-                    if (!scroller) return;
-                    const maxScroll = Math.max(scroller.scrollHeight - scroller.clientHeight, 1);
-                    const pct = Math.min(100, Math.max(0, (scroller.scrollTop / maxScroll) * 100));
-                    const b = pDoc.getElementById('kmh-scroll-bar');
-                    if (b) b.style.width = pct.toFixed(1) + '%';
-                }
-
-                pDoc.addEventListener('scroll', updateScrollBar, true);
-                pWin.addEventListener('resize', updateScrollBar, { passive: true });
-                updateScrollBar();
+            /* 3) Kaydırma İlerleme Güncellemesi */
+            function updateScrollBar() {
+                const scroller =
+                    pDoc.querySelector('[data-testid="stAppViewContainer"]') ||
+                    pDoc.querySelector('section.main') ||
+                    pDoc.documentElement;
+                if (!scroller) return;
+                const maxScroll = Math.max(scroller.scrollHeight - scroller.clientHeight, 1);
+                const pct = Math.min(100, Math.max(0, (scroller.scrollTop / maxScroll) * 100));
+                const b = pDoc.getElementById('kmh-scroll-bar');
+                if (b) b.style.width = pct.toFixed(1) + '%';
             }
 
-            /* Yalnızca alttaki Önceki/Sonraki Aşama butonlarını işaretle */
-            if (!pWin.__kmhAltAsamaFlagBound) {
-                pWin.__kmhAltAsamaFlagBound = true;
-                pDoc.addEventListener('click', function (e) {
-                    const btn = e.target && e.target.closest ? e.target.closest('button') : null;
-                    if (!btn) return;
-                    const txt = (btn.innerText || btn.textContent || '')
-                        .toLocaleLowerCase('tr-TR')
-                        .replace(/\s+/g, ' ')
-                        .trim();
-
-                    const altAsamaButonu =
-                        txt.includes('önceki aşama') ||
-                        txt.includes('sonraki aşama') ||
-                        txt.includes('önceki adım') ||
-                        txt.includes('sonraki adım');
-
-                    pWin.__kmhScrollNext = altAsamaButonu ? Date.now() : 0;
-                }, true);
-            }
+            pDoc.addEventListener('scroll', updateScrollBar, true);
+            pWin.addEventListener('resize', updateScrollBar, { passive: true });
+            updateScrollBar();
         })();
         </script>
         """,
         height=0,
     )
-
-    # Aşama değiştiğinde, YALNIZCA alttaki Önceki/Sonraki Aşama butonuna basıldıysa en başa kaydır
-    asama_durum = tuple(
-        (k, st.session_state[k])
-        for k in sorted(k for k in st.session_state.keys() if isinstance(k, str))
-        if type(st.session_state[k]) is int
-        and any(w in k.lower() for w in ("asama", "step", "stage", "adim"))
-        and not k.startswith("_kmh_")
-    )
-    eski_asama = st.session_state.get("_kmh_son_asama")
-    st.session_state["_kmh_son_asama"] = asama_durum
-
-    if eski_asama is not None and asama_durum != eski_asama:
-        scroll_js = r"""
-        <script>
-        (function () {
-            /* __NONCE__ */
-            const pWin = window.parent;
-            const pDoc = pWin.document;
-            if (!pDoc || !pDoc.body) return;
-
-            const ts = pWin.__kmhScrollNext || 0;
-            if (!ts || (Date.now() - ts) > 4000) return;
-            pWin.__kmhScrollNext = 0;
-
-            let iptal = false;
-            const durdur = function () { iptal = true; };
-            pDoc.addEventListener('wheel', durdur, { passive: true, once: true });
-            pDoc.addEventListener('touchstart', durdur, { passive: true, once: true });
-
-            function basaKaydir() {
-                if (iptal) return;
-                try {
-                    if (pDoc.activeElement && typeof pDoc.activeElement.blur === 'function') {
-                        pDoc.activeElement.blur();
-                    }
-                } catch (e) {}
-
-                const ustHedef =
-                    pDoc.querySelector('.kmh-hero') ||
-                    pDoc.querySelector('[data-testid="stMainBlockContainer"]') ||
-                    pDoc.querySelector('.block-container');
-                if (ustHedef && typeof ustHedef.scrollIntoView === 'function') {
-                    try { ustHedef.scrollIntoView({ behavior: 'instant', block: 'start' }); }
-                    catch (e) { ustHedef.scrollIntoView(true); }
-                }
-
-                const tumu = pDoc.querySelectorAll('div, section, main');
-                for (let i = 0; i < tumu.length; i++) {
-                    const el = tumu[i];
-                    if (el.scrollTop > 0 && !el.closest('[data-testid="stSidebar"]')) {
-                        el.style.overflowAnchor = 'none';
-                        el.scrollTop = 0;
-                    }
-                }
-
-                pDoc.documentElement.scrollTop = 0;
-                pDoc.body.scrollTop = 0;
-                try { pWin.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) { pWin.scrollTo(0, 0); }
-
-                const bar = pDoc.getElementById('kmh-scroll-bar');
-                if (bar) bar.style.width = '0%';
-            }
-
-            basaKaydir();
-            pWin.requestAnimationFrame(basaKaydir);
-            setTimeout(basaKaydir, 90);
-            setTimeout(basaKaydir, 240);
-        })();
-        </script>
-        """.replace("__NONCE__", str(time.time_ns()))
-        components.html(scroll_js, height=0)
-
-
-def ust_hero_ciz(
-    tur_sayisi: Optional[int] = None,
-    mds_aktif: Optional[bool] = None,
-) -> None:
-    """Ana sayfa üstüne canlı telemetri ve mimari akış şeritli Hero paneli çizer."""
-    tur_metin = f"R = {tur_sayisi} Tur" if tur_sayisi is not None else "R = 10 Tur"
-    if mds_aktif is True:
-        mds_metin = "4×4 MDS ✓"
-        mds_renk = "#6EE7B7"
-    elif mds_aktif is False:
-        mds_metin = "MDS Değil !"
-        mds_renk = "#FDE68A"
-    else:
-        mds_metin = "GF(2⁸) MDS"
-        mds_renk = "#67E8F9"
-
-    hero_html = f"""
-    <style>
-    @keyframes kmhHeroPulse {{
-        0%, 100% {{ box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.70); }}
-        50%      {{ box-shadow: 0 0 0 6px rgba(52, 211, 153, 0.0); }}
-    }}
-    @keyframes kmhGradShift {{
-        0%   {{ background-position: 0% 50%; }}
-        50%  {{ background-position: 100% 50%; }}
-        100% {{ background-position: 0% 50%; }}
-    }}
-    .kmh-hero {{
-        position: relative;
-        overflow: hidden;
-        border-radius: 22px;
-        padding: 24px 28px 18px 28px;
-        margin: 4px 0 20px 0;
-        background:
-            radial-gradient(640px circle at 6% 0%, rgba(34, 211, 238, 0.20), transparent 55%),
-            radial-gradient(560px circle at 96% 12%, rgba(99, 102, 241, 0.22), transparent 52%),
-            linear-gradient(155deg, rgba(13, 22, 43, 0.92) 0%, rgba(7, 12, 26, 0.96) 100%);
-        border: 1px solid rgba(56, 189, 248, 0.28);
-        box-shadow:
-            0 24px 54px -22px rgba(0, 0, 0, 0.92),
-            0 0 40px -18px rgba(34, 211, 238, 0.35),
-            inset 0 1px 0 rgba(255, 255, 255, 0.10);
-        backdrop-filter: blur(20px);
-        -webkit-backdrop-filter: blur(20px);
-    }}
-    .kmh-hero::before {{
-        content: "";
-        position: absolute;
-        top: 0;
-        left: 28px;
-        right: 28px;
-        height: 1.5px;
-        background: linear-gradient(90deg, transparent, #22D3EE 25%, #818CF8 75%, transparent);
-        opacity: 0.85;
-    }}
-    .kmh-hero-grid {{
-        display: grid;
-        grid-template-columns: minmax(0, 1.45fr) minmax(260px, 0.95fr);
-        gap: 22px;
-        align-items: center;
-    }}
-    .kmh-hero-eyebrow {{
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px;
-        margin-bottom: 12px;
-    }}
-    .kmh-live-pill {{
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        padding: 4px 11px;
-        border-radius: 999px;
-        font-family: 'JetBrains Mono', monospace;
-        font-size: 0.71rem;
-        font-weight: 700;
-        letter-spacing: 0.06em;
-        color: #6EE7B7;
-        background: rgba(16, 185, 129, 0.14);
-        border: 1px solid rgba(52, 211, 153, 0.42);
-    }}
-    .kmh-live-dot {{
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: #34D399;
-        animation: kmhHeroPulse 2s infinite;
-    }}
-    .kmh-course-pill {{
-        display: inline-flex;
-        align-items: center;
-        padding: 4px 11px;
-        border-radius: 999px;
-        font-family: 'JetBrains Mono', monospace;
-        font-size: 0.71rem;
-        font-weight: 600;
-        letter-spacing: 0.05em;
-        color: #CBD5E1;
-        background: rgba(15, 23, 42, 0.72);
-        border: 1px solid rgba(148, 163, 184, 0.24);
-    }}
-    .kmh-hero-title {{
-        margin: 0 0 8px 0;
-        font-family: 'Space Grotesk', 'Plus Jakarta Sans', sans-serif;
-        font-size: clamp(1.85rem, 3.2vw, 2.55rem);
-        font-weight: 800;
-        line-height: 1.08;
-        letter-spacing: -0.03em;
-        color: #FFFFFF;
-    }}
-    .kmh-hero-brand {{
-        background: linear-gradient(90deg, #67E8F9 0%, #38BDF8 35%, #A5B4FC 70%, #6EE7B7 100%);
-        background-size: 220% 220%;
-        -webkit-background-clip: text;
-        background-clip: text;
-        color: transparent;
-        animation: kmhGradShift 8s ease infinite;
-    }}
-    .kmh-hero-desc {{
-        margin: 0;
-        font-size: 0.93rem;
-        line-height: 1.55;
-        color: #CBD5E1;
-        max-width: 640px;
-    }}
-    .kmh-telemetry {{
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 10px;
-    }}
-    .kmh-tele-box {{
-        background: rgba(5, 10, 22, 0.72);
-        border: 1px solid rgba(148, 163, 184, 0.18);
-        border-radius: 13px;
-        padding: 11px 13px;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-        transition: border-color 0.2s ease, transform 0.2s ease;
-    }}
-    .kmh-tele-box:hover {{
-        border-color: rgba(56, 189, 248, 0.48);
-        transform: translateY(-1.5px);
-    }}
-    .kmh-tele-lbl {{
-        font-family: 'JetBrains Mono', monospace;
-        font-size: 0.67rem;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        color: #94A3B8;
-        margin-bottom: 3px;
-    }}
-    .kmh-tele-val {{
-        font-family: 'JetBrains Mono', monospace;
-        font-size: 0.98rem;
-        font-weight: 700;
-        color: #F8FAFC;
-    }}
-    .kmh-pipe-strip {{
-        margin-top: 18px;
-        padding-top: 13px;
-        border-top: 1px solid rgba(148, 163, 184, 0.14);
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 7px;
-        font-family: 'JetBrains Mono', monospace;
-        font-size: 0.73rem;
-        color: #94A3B8;
-    }}
-    .kmh-pipe-node {{
-        padding: 3px 9px;
-        border-radius: 7px;
-        background: rgba(15, 23, 42, 0.84);
-        border: 1px solid rgba(56, 189, 248, 0.22);
-        color: #E2E8F0;
-        font-weight: 600;
-    }}
-    .kmh-pipe-arr {{
-        color: #38BDF8;
-        font-weight: 700;
-    }}
-    @media (max-width: 860px) {{
-        .kmh-hero {{
-            padding: 18px 16px 14px 16px;
-            border-radius: 16px;
-        }}
-        .kmh-hero-grid {{
-            grid-template-columns: 1fr;
-            gap: 14px;
-        }}
-        .kmh-pipe-strip {{
-            font-size: 0.68rem;
-            gap: 5px;
-        }}
-    }}
-    </style>
-    <div class="kmh-hero glass-card">
-      <div class="kmh-hero-grid">
-        <div>
-          <div class="kmh-hero-eyebrow">
-            <span class="kmh-live-pill"><span class="kmh-live-dot"></span>SİSTEM AKTİF · 128-BİT SPN</span>
-            <span class="kmh-course-pill">AKDENİZ ÜNİVERSİTESİ · MAT 469 KRİPTOGRAFİYE GİRİŞ</span>
-          </div>
-          <h1 class="kmh-hero-title">
-            <span class="kmh-hero-brand">KMH-128</span> Hibrit Şifreleme &amp; Kriptoanaliz Stüdyosu
-          </h1>
-          <p class="kmh-hero-desc">
-            Klasik Hill matris cebrini sonlu cisim <b>GF(2⁸)</b>, doğrusal olmayan <b>AES S-Kutusu</b>,
-            filtreli <b>128-bit LFSR</b> anahtar çizelgesi ve <b>CBC + HMAC-SHA256</b> korumasıyla birleştiren
-            interaktif blok şifreleme ve canlı kriptoanaliz laboratuvarı.
-          </p>
-        </div>
-        <div class="kmh-telemetry">
-          <div class="kmh-tele-box">
-            <div class="kmh-tele-lbl">Blok &amp; Anahtar</div>
-            <div class="kmh-tele-val" style="color:#67E8F9;">128-Bit · 2¹²⁸</div>
-          </div>
-          <div class="kmh-tele-box">
-            <div class="kmh-tele-lbl">Aktif Tur Sayısı</div>
-            <div class="kmh-tele-val" style="color:#A5B4FC;">{tur_metin}</div>
-          </div>
-          <div class="kmh-tele-box">
-            <div class="kmh-tele-lbl">Yayılma Katmanı</div>
-            <div class="kmh-tele-val" style="color:{mds_renk};">{mds_metin}</div>
-          </div>
-          <div class="kmh-tele-box">
-            <div class="kmh-tele-lbl">Çalışma Kipi</div>
-            <div class="kmh-tele-val" style="color:#6EE7B7;">CBC + HMAC</div>
-          </div>
-        </div>
-      </div>
-      <div class="kmh-pipe-strip">
-        <span style="color:#67E8F9;font-weight:700;margin-right:4px;">MİMARİ:</span>
-        <span class="kmh-pipe-node">UTF-8 + PKCS#7</span>
-        <span class="kmh-pipe-arr">→</span>
-        <span class="kmh-pipe-node">CBC ⊕ IV</span>
-        <span class="kmh-pipe-arr">→</span>
-        <span class="kmh-pipe-node">AES S-Kutusu</span>
-        <span class="kmh-pipe-arr">→</span>
-        <span class="kmh-pipe-node">GF(2⁸) Hill × Transpoz</span>
-        <span class="kmh-pipe-arr">→</span>
-        <span class="kmh-pipe-node">Filtreli LFSR ⊕ Kᵣ</span>
-        <span class="kmh-pipe-arr">→</span>
-        <span class="kmh-pipe-node">HMAC-SHA256</span>
-      </div>
-    </div>
-    """
-    cleaned = "\n".join(line.strip() for line in hero_html.splitlines() if line.strip())
-    st.markdown(cleaned, unsafe_allow_html=True)
