@@ -2866,9 +2866,6 @@ mds_rozet = (
     else '<span class="pill pill-amber">MATRİS: MDS DEĞİL</span>'
 )
 
-from tema import ust_hero_ciz
-ust_hero_ciz()
-
 if mat_hata is not None or hill_A is None:
     st.error(f"Matris Hatası: {mat_hata}")
     st.stop()
