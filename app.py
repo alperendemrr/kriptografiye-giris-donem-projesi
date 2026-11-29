@@ -109,7 +109,7 @@ DEFAULT_STATE: Dict[str, Any] = {
     "dec_blk_sel": 1,
     "inspect_r": 0,
     "inspect_c": 0,
-    "trace_text_val": "Akdeniz Kripto!",
+    "trace_text_val": "Akdeniz Math!",
     "trace_fmt_radio": "Hex (00–FF)",
     "trace_iv_mode": "sabit",
     "trace_rand_iv": secrets.token_hex(16).upper(),
@@ -3233,125 +3233,10 @@ elif aktif_sayfa == "adim":
 # =============================================================================
 
 elif aktif_sayfa == "test":
-    render_step_header(
-        "GÜVENLİK & İSTATİSTİK ANALİZİ",
-        "NIST SP 800-22 Tarzı p-Değerli Testler ve Ham Blok Çığ Analizi",
-        "α = 0.01 · Monobit · Runs · Byte χ² · Otokorelasyon · Tur–Çığ Eğrisi",
-        "#34D399",
-        "rgba(52,211,153,0.16)",
-    )
-    test_metni = st.text_area(
-        "Analiz Edilecek Metin (Ki-Kare için ≥ 1280 byte önerilir, maks. 5000 karakter)",
-        value=(
-            "Akdeniz Üniversitesi Matematik Bölümü Kriptografiye Giriş dersi projesi: "
-            "KMH-128 hibrit blok şifre prototipi 128-bit blok boyutu, SHA-256 tohumlu "
-            "filtreli LFSR, AES S-Kutusu, GF(2^8) üzerinde 4x4 MDS Hill matrisi ve CBC + "
-            "HMAC-SHA256 mimarisi ile deneysel kriptografik analiz sunar. "
-        ) * 6,
-        height=125,
-        max_chars=5000,
-        key="stat_in",
-    ) or ""
-
-    if st.button("📈 İstatistiksel Raporu ve Tur–Çığ Grafiğini Oluştur", type="primary", key="btn_stat"):
-        if not test_metni.strip():
-            st.warning("Test için bir metin gir.")
-        else:
-            ham_t = test_metni.encode("utf-8")
-            _, ct_t = sifreleyici.sifrele_cbc_ham(ham_t)
-            sonuc = istatistiksel_testler(ct_t, alpha=0.01)
-            cig_blok = cig_etkisi_blok_testi(sifreleyici, deneme_sayisi=128, alpha=0.01)
-            egri = tur_cig_egri_getir(hill_tuple, lfsr_hex.strip().upper(), maks_tur=10, deneme_sayisi=64)
-            st.session_state["test_rapor"] = {
-                "ham": ham_t,
-                "ct": ct_t,
-                "sonuc": sonuc,
-                "cig_blok": cig_blok,
-                "egri": egri,
-                "tur": tur_sayisi,
-            }
-
-    rapor = st.session_state.get("test_rapor")
-    if rapor is not None:
-        sonuc = rapor["sonuc"]
-        cig_blok = rapor["cig_blok"]
-        egri = rapor["egri"]
-        rapor_tur = int(rapor["tur"])
-
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric(
-            "Monobit (1 Oranı)",
-            f"%{sonuc['bir_orani_%']}",
-            f"p = {sonuc['monobit_p']:.4f} (α=0.01)",
-        )
-        m2.metric(
-            "Runs (Koşu Sayısı)",
-            f"{sonuc['run_sayisi']}",
-            f"Beklenen: {sonuc['beklenen_run']:.0f} · p = {sonuc['runs_p']:.4f}",
-        )
-        m3.metric(
-            "Byte χ² (df=255)",
-            f"{sonuc['chi2_degeri']:.1f}",
-            f"p = {sonuc['chi2_p']:.4f}",
-        )
-        m4.metric(
-            f"Ham Blok Çığ (R={rapor_tur})",
-            f"%{cig_blok['ortalama_%']:.2f}",
-            f"±{cig_blok['std_%']:.2f}% · p = {cig_blok['p_degeri']:.4f}",
-        )
-
-        render_html(f"""
-        <div class="glass-card">
-        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px;">
-        <span style="font-weight:800;color:#F8FAFC;margin-right:4px;">İstatistiksel Karne (α = 0.01):</span>
-        <span class="pill {'pill-emerald' if sonuc['monobit_gecti'] else 'pill-rose'}">{'✓' if sonuc['monobit_gecti'] else '✗'} Monobit (p={sonuc['monobit_p']:.4f})</span>
-        <span class="pill {'pill-emerald' if sonuc['runs_gecti'] else 'pill-rose'}">{'✓' if sonuc['runs_gecti'] else '✗'} Runs (p={sonuc['runs_p']:.4f})</span>
-        <span class="pill {'pill-emerald' if sonuc['chi2_gecti'] else 'pill-rose'}">{'✓' if sonuc['chi2_gecti'] else '✗'} Byte χ² (p={sonuc['chi2_p']:.4f})</span>
-        <span class="pill {'pill-emerald' if cig_blok['gecti'] else 'pill-rose'}">{'✓' if cig_blok['gecti'] else '✗'} Ham Blok Çığ (p={cig_blok['p_degeri']:.4f})</span>
-        </div>
-        <div style="font-size:0.83rem;color:#CBD5E1;line-height:1.5;">
-        <b>Önemli Akademik Not:</b> Bu testleri geçmek bir şifrenin güvenliği için <b>gerekli ama yeterli değildir</b>; yalnızca çıktıda bariz bir istatistiksel sapma olmadığını gösterir (örneğin 1 turluk zayıf bir şifre bile CBC zinciri altında Monobit/Runs testlerinden geçebilir, ancak ham blok çığ grafiğinde zayıflığı açıkça ortaya çıkar).
-        </div>
-        </div>
-        """)
-
-        if not sonuc["chi2_yeterli_orneklem"]:
-            render_html(f"""
-            <div class="warn-callout">
-            <b>ℹ️ Örneklem Boyutu Notu:</b> Şifreli çıktı şu an <b>{sonuc['toplam_byte']} byte</b>. 256 kategorili Byte χ² testinin istatistiksel geçerliliği için en az <b>1280 byte</b> (kategori başına ≥ 5 beklenen gözlem) önerilir.
-            </div>
-            """)
-
-        st.markdown("#### 1. Tur Sayısına Göre Ham 128-Bit Blok Çığ Etkisi (CBC Şişirmesi Olmadan)")
-        f_tur = tur_cig_grafigi_ciz(egri, rapor_tur)
-        st.pyplot(f_tur)
-        plt.close(f_tur)
-
-        st.markdown("#### 2. Byte Sıklık Dağılımı (Açık Metin vs. Şifreli Metin)")
-        f_fr = frekans_grafigi_ciz(rapor["ham"], rapor["ct"], sonuc["chi2_p"])
-        st.pyplot(f_fr)
-        plt.close(f_fr)
-
-        st.markdown("#### 3. Otokorelasyon Z-Testi — $C(\\tau)$ ($\\alpha = 0.01$)")
-        ac = sonuc["otokorelasyon"]
-        ac_rows = "".join(
-            f"<tr><td style='font-weight:700;'>τ = {tau}</td>"
-            f"<td style='color:#67E8F9;font-weight:800;font-size:1rem;'>{info['deger']:+.4f}</td>"
-            f"<td style='color:#E2E8F0;font-weight:700;'>{info['p_degeri']:.4f}</td>"
-            f"<td><span class='pill {'pill-emerald' if info['gecti'] else 'pill-rose'}'>"
-            f"{'✓ p ≥ 0.01 (Anlamlı sapma yok)' if info['gecti'] else '✗ p < 0.01 (Sapma var)'}</span></td></tr>"
-            for tau, info in ac.items()
-        )
-        render_html(f"""
-        <div class="pro-table-wrap" style="max-width:660px;">
-        <table class="pro-table">
-        <thead><tr><th>Kaydırma (τ)</th><th>C(τ)</th><th>p-Değeri</th><th>Değerlendirme</th></tr></thead>
-        <tbody>{ac_rows}</tbody>
-        </table>
-        </div>
-        """)
+    from kriptanaliz import guvenlik_testleri_sayfasini_ciz
+    guvenlik_testleri_sayfasini_ciz(sifreleyici, hill_tuple, lfsr_hex, tur_sayisi)
 def tam_ekran_simgesi_ekle() -> None:
-    """Bilgisayar ve mobil için sağ üst köşeye sade tam ekran simgesi ekler."""
+    """Bilgisayar ve mobil için sağ üst köşeye tam ekran simgesi ekler (kontrol paneli erişilebilir kalır)."""
     import streamlit.components.v1 as components
 
     components.html(
@@ -3365,64 +3250,87 @@ def tam_ekran_simgesi_ekle() -> None:
             const ICON_ENTER = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
             const ICON_EXIT = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
 
-            if (!pDoc.getElementById('kmh-fs-style')) {
-                const st = pDoc.createElement('style');
+            let st = pDoc.getElementById('kmh-fs-style');
+            if (!st) {
+                st = pDoc.createElement('style');
                 st.id = 'kmh-fs-style';
-                st.textContent = `
-                    #kmh-fs-btn {
-                        position: fixed;
-                        top: 62px;
-                        right: 14px;
-                        z-index: 999999;
-                        width: 36px;
-                        height: 36px;
-                        border-radius: 10px;
-                        border: 1px solid rgba(148, 163, 184, 0.30);
-                        background: rgba(15, 23, 42, 0.72);
-                        backdrop-filter: blur(8px);
-                        -webkit-backdrop-filter: blur(8px);
-                        color: #CBD5E1;
-                        display: flex;
-                        align-items: center;
-                        justify-content: center;
-                        cursor: pointer;
-                        padding: 0;
-                        opacity: 0.72;
-                        transition: opacity 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.18s ease, top 0.18s ease;
-                        -webkit-tap-highlight-color: transparent;
-                    }
-                    #kmh-fs-btn:hover {
-                        opacity: 1;
-                        color: #67E8F9;
-                        border-color: rgba(103, 232, 249, 0.65);
-                        transform: scale(1.05);
-                    }
-                    body.kmh-fs-active #kmh-fs-btn {
-                        top: 12px;
-                        background: rgba(8, 145, 178, 0.30);
-                        border-color: rgba(103, 232, 249, 0.75);
-                        color: #FFFFFF;
-                        opacity: 0.88;
-                    }
-                    body.kmh-fs-active [data-testid="stHeader"] {
-                        background: transparent !important;
-                        pointer-events: none !important;
-                    }
-                    body.kmh-fs-active [data-testid="stHeader"] button {
-                        pointer-events: auto !important;
-                    }
-                    body.kmh-fs-active [data-testid="stToolbar"],
-                    body.kmh-fs-active [data-testid="stDecoration"],
-                    body.kmh-fs-active footer {
-                        display: none !important;
-                    }
-                    body.kmh-fs-active .block-container {
-                        padding-top: 1rem !important;
-                        max-width: 100% !important;
-                    }
-                `;
                 pDoc.head.appendChild(st);
             }
+            st.textContent = `
+                #kmh-fs-btn {
+                    position: fixed;
+                    top: 62px;
+                    right: 14px;
+                    z-index: 999999;
+                    width: 36px;
+                    height: 36px;
+                    border-radius: 10px;
+                    border: 1px solid rgba(148, 163, 184, 0.30);
+                    background: rgba(15, 23, 42, 0.72);
+                    backdrop-filter: blur(8px);
+                    -webkit-backdrop-filter: blur(8px);
+                    color: #CBD5E1;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    cursor: pointer;
+                    padding: 0;
+                    opacity: 0.72;
+                    transition: opacity 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.18s ease, top 0.18s ease;
+                    -webkit-tap-highlight-color: transparent;
+                }
+                #kmh-fs-btn:hover {
+                    opacity: 1;
+                    color: #67E8F9;
+                    border-color: rgba(103, 232, 249, 0.65);
+                    transform: scale(1.05);
+                }
+                body.kmh-fs-active #kmh-fs-btn {
+                    top: 12px;
+                    background: rgba(8, 145, 178, 0.30);
+                    border-color: rgba(103, 232, 249, 0.75);
+                    color: #FFFFFF;
+                    opacity: 0.88;
+                }
+                body.kmh-fs-active [data-testid="stHeader"],
+                body.kmh-fs-active [data-testid="stToolbar"] {
+                    background: transparent !important;
+                    pointer-events: none !important;
+                    z-index: 999997 !important;
+                }
+                body.kmh-fs-active [data-testid="stToolbarActions"],
+                body.kmh-fs-active [data-testid="stAppDeployButton"],
+                body.kmh-fs-active [data-testid="stMainMenu"],
+                body.kmh-fs-active [data-testid="stStatusWidget"],
+                body.kmh-fs-active [data-testid="stDecoration"],
+                body.kmh-fs-active footer {
+                    display: none !important;
+                }
+                body.kmh-fs-active [data-testid="stExpandSidebarButton"],
+                body.kmh-fs-active [data-testid="stSidebarCollapsedControl"],
+                body.kmh-fs-active [data-testid="collapsedControl"] {
+                    display: inline-flex !important;
+                    visibility: visible !important;
+                    opacity: 1 !important;
+                    pointer-events: auto !important;
+                    z-index: 999998 !important;
+                }
+                body.kmh-fs-active [data-testid="stExpandSidebarButton"] *,
+                body.kmh-fs-active [data-testid="stSidebarCollapsedControl"] *,
+                body.kmh-fs-active [data-testid="collapsedControl"] *,
+                body.kmh-fs-active [data-testid="stHeader"] button,
+                body.kmh-fs-active [data-testid="stToolbar"] button {
+                    pointer-events: auto !important;
+                }
+                body.kmh-fs-active [data-testid="stSidebar"] {
+                    z-index: 999998 !important;
+                    pointer-events: auto !important;
+                }
+                body.kmh-fs-active .block-container {
+                    padding-top: 2.4rem !important;
+                    max-width: 100% !important;
+                }
+            `;
 
             function isNativeFs() {
                 return !!(
