@@ -3409,5 +3409,6 @@ def tam_ekran_simgesi_ekle() -> None:
         height=0,
     )
 
-
+from tema import profesyonel_tema_uygula
+profesyonel_tema_uygula()
 tam_ekran_simgesi_ekle()
