@@ -326,10 +326,38 @@ CUSTOM_CSS = """
     50% { opacity: 0.45; transform: scale(1.25); }
 }
 
-html, body, [data-testid="stAppViewContainer"] {
-    background: #070C18 !important;
-    background-image: radial-gradient(ellipse at 18% 0%, #13203D 0%, #070C18 55%, #050810 100%) !important;
+html, body {
+    background-color: #050914 !important;
+    color: var(--text-bright) !important;
+    font-family: 'Plus Jakarta Sans', sans-serif !important;
+    font-size: 16px !important;
+}
+
+[data-testid="stAppViewContainer"] {
+    background-color: #050914 !important;
+    background-image:
+        radial-gradient(900px circle at 16% -6%, rgba(34, 211, 238, 0.15), transparent 55%),
+        radial-gradient(820px circle at 88% 4%, rgba(99, 102, 241, 0.15), transparent 52%),
+        linear-gradient(rgba(56, 189, 248, 0.10) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(56, 189, 248, 0.10) 1px, transparent 1px),
+        linear-gradient(rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.045) 1px, transparent 1px) !important;
+    background-size:
+        100% 100%,
+        100% 100%,
+        120px 120px,
+        120px 120px,
+        24px 24px,
+        24px 24px !important;
+    background-position:
+        0 0,
+        0 0,
+        -1px -1px,
+        -1px -1px,
+        -1px -1px,
+        -1px -1px !important;
     background-attachment: fixed !important;
+    animation: none !important;
     color: var(--text-bright) !important;
     font-family: 'Plus Jakarta Sans', sans-serif !important;
     font-size: 16px !important;
