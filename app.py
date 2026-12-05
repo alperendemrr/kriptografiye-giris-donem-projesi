@@ -326,55 +326,43 @@ CUSTOM_CSS = """
     50% { opacity: 0.45; transform: scale(1.25); }
 }
 
-html {
-    background-color: #050914 !important;
-    color: var(--text-bright) !important;
-    font-family: 'Plus Jakarta Sans', sans-serif !important;
-    font-size: 16px !important;
-}
-
+html,
 body,
 .stApp,
 [data-testid="stApp"],
-[data-testid="stAppViewContainer"],
-[data-testid="stMain"],
-section.main {
-    background: transparent !important;
+[data-testid="stAppViewContainer"] {
+    background: #050914 !important;
     animation: none !important;
     color: var(--text-bright) !important;
     font-family: 'Plus Jakarta Sans', sans-serif !important;
     font-size: 16px !important;
 }
 
-[data-testid="stAppViewContainer"] {
-    position: relative !important;
-    isolation: isolate !important;
+[data-testid="stAppViewContainer"]::before {
+    content: none !important;
+    display: none !important;
 }
 
-[data-testid="stAppViewContainer"]::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background-color: #050914;
+[data-testid="stMain"],
+section.main {
+    background-color: #050914 !important;
     background-image:
-        radial-gradient(900px circle at 16% -6%, rgba(34, 211, 238, 0.15), transparent 55%),
-        radial-gradient(820px circle at 88% 4%, rgba(99, 102, 241, 0.15), transparent 52%),
-        linear-gradient(rgba(56, 189, 248, 0.10) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(56, 189, 248, 0.10) 1px, transparent 1px),
-        linear-gradient(rgba(148, 163, 184, 0.045) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
+        radial-gradient(900px circle at 18% 0%, rgba(34, 211, 238, 0.13), transparent 55%),
+        radial-gradient(800px circle at 85% 0%, rgba(99, 102, 241, 0.13), transparent 52%),
+        linear-gradient(rgba(56, 189, 248, 0.065) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(56, 189, 248, 0.065) 1px, transparent 1px) !important;
     background-size:
-        100% 100%,
-        100% 100%,
-        120px 120px,
-        120px 120px,
-        24px 24px,
-        24px 24px;
-    background-position: 0 0, 0 0, -1px -1px, -1px -1px, -1px -1px, -1px -1px;
-    transform: translateZ(0);
-    will-change: transform;
+        100% 700px,
+        100% 700px,
+        48px 48px,
+        48px 48px !important;
+    background-repeat:
+        no-repeat,
+        no-repeat,
+        repeat,
+        repeat !important;
+    background-attachment: local !important;
+    animation: none !important;
 }
 
 p, li, span, label, .stMarkdown {
