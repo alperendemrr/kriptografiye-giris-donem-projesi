@@ -1073,6 +1073,190 @@ profesyonel_tema_uygula()
 
 
 render_html(CUSTOM_CSS)
+def tam_ekran_simgesi_ekle() -> None:
+    """Bilgisayar ve mobil için sağ üst köşeye tam ekran simgesi ekler."""
+    components.html(
+        r"""
+        <script>
+        (function () {
+            const pWin = window.parent;
+            const pDoc = pWin.document;
+            if (!pDoc || !pDoc.body) return;
+
+            const ICON_ENTER = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
+            const ICON_EXIT = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
+
+            let st = pDoc.getElementById('kmh-fs-style');
+            if (!st) {
+                st = pDoc.createElement('style');
+                st.id = 'kmh-fs-style';
+                pDoc.head.appendChild(st);
+            }
+            st.textContent = `
+                #kmh-fs-btn {
+                    position: fixed;
+                    top: 62px;
+                    right: 14px;
+                    z-index: 999999;
+                    width: 36px;
+                    height: 36px;
+                    border-radius: 10px;
+                    border: 1px solid rgba(148, 163, 184, 0.30);
+                    background: rgba(15, 23, 42, 0.72);
+                    backdrop-filter: blur(8px);
+                    -webkit-backdrop-filter: blur(8px);
+                    color: #CBD5E1;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    cursor: pointer;
+                    padding: 0;
+                    opacity: 0.72;
+                    transition: opacity 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.18s ease, top 0.18s ease;
+                    -webkit-tap-highlight-color: transparent;
+                }
+                #kmh-fs-btn:hover {
+                    opacity: 1;
+                    color: #67E8F9;
+                    border-color: rgba(103, 232, 249, 0.65);
+                    transform: scale(1.05);
+                }
+                body.kmh-fs-active #kmh-fs-btn {
+                    top: 12px;
+                    background: rgba(8, 145, 178, 0.30);
+                    border-color: rgba(103, 232, 249, 0.75);
+                    color: #FFFFFF;
+                    opacity: 0.88;
+                }
+                body.kmh-fs-active [data-testid="stHeader"],
+                body.kmh-fs-active [data-testid="stToolbar"] {
+                    background: transparent !important;
+                    pointer-events: none !important;
+                    z-index: 999997 !important;
+                }
+                body.kmh-fs-active [data-testid="stToolbarActions"],
+                body.kmh-fs-active [data-testid="stAppDeployButton"],
+                body.kmh-fs-active [data-testid="stMainMenu"],
+                body.kmh-fs-active [data-testid="stStatusWidget"],
+                body.kmh-fs-active [data-testid="stDecoration"],
+                body.kmh-fs-active footer {
+                    display: none !important;
+                }
+                body.kmh-fs-active [data-testid="stExpandSidebarButton"],
+                body.kmh-fs-active [data-testid="stSidebarCollapsedControl"],
+                body.kmh-fs-active [data-testid="collapsedControl"] {
+                    display: inline-flex !important;
+                    visibility: visible !important;
+                    opacity: 1 !important;
+                    pointer-events: auto !important;
+                    z-index: 999998 !important;
+                }
+                body.kmh-fs-active [data-testid="stExpandSidebarButton"] *,
+                body.kmh-fs-active [data-testid="stSidebarCollapsedControl"] *,
+                body.kmh-fs-active [data-testid="collapsedControl"] *,
+                body.kmh-fs-active [data-testid="stHeader"] button,
+                body.kmh-fs-active [data-testid="stToolbar"] button {
+                    pointer-events: auto !important;
+                }
+                body.kmh-fs-active [data-testid="stSidebar"] {
+                    z-index: 999998 !important;
+                    pointer-events: auto !important;
+                }
+                body.kmh-fs-active .block-container {
+                    padding-top: 2.4rem !important;
+                    max-width: 100% !important;
+                }
+            `;
+
+            function isNativeFs() {
+                return !!(
+                    pDoc.fullscreenElement ||
+                    pDoc.webkitFullscreenElement ||
+                    pDoc.mozFullScreenElement ||
+                    pDoc.msFullscreenElement
+                );
+            }
+
+            function syncBtn(btn) {
+                const active = isNativeFs() || pDoc.body.classList.contains('kmh-fs-active');
+                btn.innerHTML = active ? ICON_EXIT : ICON_ENTER;
+                btn.title = active ? 'Tam ekrandan çık' : 'Tam ekran';
+                btn.setAttribute('aria-label', btn.title);
+            }
+
+            const oldBtn = pDoc.getElementById('kmh-fs-btn');
+            if (oldBtn) oldBtn.remove();
+
+            const btn = pDoc.createElement('button');
+            btn.id = 'kmh-fs-btn';
+            btn.type = 'button';
+            pDoc.body.appendChild(btn);
+
+            btn.addEventListener('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                const root = pDoc.documentElement;
+                const active = isNativeFs() || pDoc.body.classList.contains('kmh-fs-active');
+
+                if (active) {
+                    pDoc.body.classList.remove('kmh-fs-active');
+                    if (isNativeFs()) {
+                        const exitFn =
+                            pDoc.exitFullscreen ||
+                            pDoc.webkitExitFullscreen ||
+                            pDoc.mozCancelFullScreen ||
+                            pDoc.msExitFullscreen;
+                        if (exitFn) {
+                            try { exitFn.call(pDoc); } catch (err) {}
+                        }
+                    }
+                    syncBtn(btn);
+                    return;
+                }
+
+                pDoc.body.classList.add('kmh-fs-active');
+                const reqFn =
+                    root.requestFullscreen ||
+                    root.webkitRequestFullscreen ||
+                    root.mozRequestFullScreen ||
+                    root.msRequestFullscreen;
+                if (reqFn) {
+                    try {
+                        const res = reqFn.call(root);
+                        if (res && typeof res.catch === 'function') {
+                            res.catch(function () {});
+                        }
+                    } catch (err) {}
+                }
+                syncBtn(btn);
+            });
+
+            const fsEvents = ['fullscreenchange', 'webkitfullscreenchange', 'mozfullscreenchange', 'MSFullscreenChange'];
+            if (pWin.__kmhFsListener) {
+                fsEvents.forEach(function (ev) {
+                    try { pDoc.removeEventListener(ev, pWin.__kmhFsListener); } catch (err) {}
+                });
+            }
+            pWin.__kmhFsListener = function () {
+                if (!isNativeFs()) {
+                    pDoc.body.classList.remove('kmh-fs-active');
+                }
+                const liveBtn = pDoc.getElementById('kmh-fs-btn');
+                if (liveBtn) syncBtn(liveBtn);
+            };
+            fsEvents.forEach(function (ev) {
+                pDoc.addEventListener(ev, pWin.__kmhFsListener);
+            });
+
+            syncBtn(btn);
+        })();
+        </script>
+        """,
+        height=0,
+    )
+
+
+tam_ekran_simgesi_ekle()
 
 
 # =============================================================================
@@ -3253,177 +3437,3 @@ elif aktif_sayfa == "adim":
 elif aktif_sayfa == "test":
     from kriptanaliz import guvenlik_testleri_sayfasini_ciz
     guvenlik_testleri_sayfasini_ciz(sifreleyici, hill_tuple, lfsr_hex, tur_sayisi)
-def tam_ekran_simgesi_ekle() -> None:
-    """Bilgisayar ve mobil için sağ üst köşeye tam ekran simgesi ekler (kontrol paneli erişilebilir kalır)."""
-    import streamlit.components.v1 as components
-
-    components.html(
-        r"""
-        <script>
-        (function () {
-            const pWin = window.parent;
-            const pDoc = pWin.document;
-            if (!pDoc || !pDoc.body) return;
-
-            const ICON_ENTER = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
-            const ICON_EXIT = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
-
-            let st = pDoc.getElementById('kmh-fs-style');
-            if (!st) {
-                st = pDoc.createElement('style');
-                st.id = 'kmh-fs-style';
-                pDoc.head.appendChild(st);
-            }
-            st.textContent = `
-                #kmh-fs-btn {
-                    position: fixed;
-                    top: 62px;
-                    right: 14px;
-                    z-index: 999999;
-                    width: 36px;
-                    height: 36px;
-                    border-radius: 10px;
-                    border: 1px solid rgba(148, 163, 184, 0.30);
-                    background: rgba(15, 23, 42, 0.72);
-                    backdrop-filter: blur(8px);
-                    -webkit-backdrop-filter: blur(8px);
-                    color: #CBD5E1;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    cursor: pointer;
-                    padding: 0;
-                    opacity: 0.72;
-                    transition: opacity 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.18s ease, top 0.18s ease;
-                    -webkit-tap-highlight-color: transparent;
-                }
-                #kmh-fs-btn:hover {
-                    opacity: 1;
-                    color: #67E8F9;
-                    border-color: rgba(103, 232, 249, 0.65);
-                    transform: scale(1.05);
-                }
-                body.kmh-fs-active #kmh-fs-btn {
-                    top: 12px;
-                    background: rgba(8, 145, 178, 0.30);
-                    border-color: rgba(103, 232, 249, 0.75);
-                    color: #FFFFFF;
-                    opacity: 0.88;
-                }
-                body.kmh-fs-active [data-testid="stHeader"],
-                body.kmh-fs-active [data-testid="stToolbar"] {
-                    background: transparent !important;
-                    pointer-events: none !important;
-                    z-index: 999997 !important;
-                }
-                body.kmh-fs-active [data-testid="stToolbarActions"],
-                body.kmh-fs-active [data-testid="stAppDeployButton"],
-                body.kmh-fs-active [data-testid="stMainMenu"],
-                body.kmh-fs-active [data-testid="stStatusWidget"],
-                body.kmh-fs-active [data-testid="stDecoration"],
-                body.kmh-fs-active footer {
-                    display: none !important;
-                }
-                body.kmh-fs-active [data-testid="stExpandSidebarButton"],
-                body.kmh-fs-active [data-testid="stSidebarCollapsedControl"],
-                body.kmh-fs-active [data-testid="collapsedControl"] {
-                    display: inline-flex !important;
-                    visibility: visible !important;
-                    opacity: 1 !important;
-                    pointer-events: auto !important;
-                    z-index: 999998 !important;
-                }
-                body.kmh-fs-active [data-testid="stExpandSidebarButton"] *,
-                body.kmh-fs-active [data-testid="stSidebarCollapsedControl"] *,
-                body.kmh-fs-active [data-testid="collapsedControl"] *,
-                body.kmh-fs-active [data-testid="stHeader"] button,
-                body.kmh-fs-active [data-testid="stToolbar"] button {
-                    pointer-events: auto !important;
-                }
-                body.kmh-fs-active [data-testid="stSidebar"] {
-                    z-index: 999998 !important;
-                    pointer-events: auto !important;
-                }
-                body.kmh-fs-active .block-container {
-                    padding-top: 2.4rem !important;
-                    max-width: 100% !important;
-                }
-            `;
-
-            function isNativeFs() {
-                return !!(
-                    pDoc.fullscreenElement ||
-                    pDoc.webkitFullscreenElement ||
-                    pDoc.mozFullScreenElement ||
-                    pDoc.msFullscreenElement
-                );
-            }
-
-            function syncBtn(btn) {
-                const active = isNativeFs() || pDoc.body.classList.contains('kmh-fs-active');
-                btn.innerHTML = active ? ICON_EXIT : ICON_ENTER;
-                btn.title = active ? 'Tam ekrandan çık' : 'Tam ekran';
-                btn.setAttribute('aria-label', btn.title);
-            }
-
-            let btn = pDoc.getElementById('kmh-fs-btn');
-            if (!btn) {
-                btn = pDoc.createElement('button');
-                btn.id = 'kmh-fs-btn';
-                btn.type = 'button';
-                pDoc.body.appendChild(btn);
-
-                btn.addEventListener('click', function () {
-                    const root = pDoc.documentElement;
-                    const active = isNativeFs() || pDoc.body.classList.contains('kmh-fs-active');
-
-                    if (active) {
-                        pDoc.body.classList.remove('kmh-fs-active');
-                        if (isNativeFs()) {
-                            const exitFn =
-                                pDoc.exitFullscreen ||
-                                pDoc.webkitExitFullscreen ||
-                                pDoc.mozCancelFullScreen ||
-                                pDoc.msExitFullscreen;
-                            if (exitFn) {
-                                try { exitFn.call(pDoc); } catch (e) {}
-                            }
-                        }
-                        syncBtn(btn);
-                        return;
-                    }
-
-                    pDoc.body.classList.add('kmh-fs-active');
-                    const reqFn =
-                        root.requestFullscreen ||
-                        root.webkitRequestFullscreen ||
-                        root.mozRequestFullScreen ||
-                        root.msRequestFullscreen;
-                    if (reqFn) {
-                        try {
-                            const res = reqFn.call(root);
-                            if (res && typeof res.catch === 'function') {
-                                res.catch(function () {});
-                            }
-                        } catch (e) {}
-                    }
-                    syncBtn(btn);
-                });
-
-                ['fullscreenchange', 'webkitfullscreenchange', 'mozfullscreenchange'].forEach(function (ev) {
-                    pDoc.addEventListener(ev, function () {
-                        if (!isNativeFs()) {
-                            pDoc.body.classList.remove('kmh-fs-active');
-                        }
-                        syncBtn(btn);
-                    });
-                });
-            }
-
-            syncBtn(btn);
-        })();
-        </script>
-        """,
-        height=0,
-    )
-tam_ekran_simgesi_ekle()
