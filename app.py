@@ -326,18 +326,29 @@ CUSTOM_CSS = """
     50% { opacity: 0.45; transform: scale(1.25); }
 }
 
-html, body {
+html {
     background-color: #050914 !important;
     color: var(--text-bright) !important;
     font-family: 'Plus Jakarta Sans', sans-serif !important;
     font-size: 16px !important;
 }
 
-[data-testid="stAppViewContainer"] {
+body,
+.stApp,
+[data-testid="stApp"],
+[data-testid="stAppViewContainer"],
+[data-testid="stMain"],
+section.main {
     background: transparent !important;
+    animation: none !important;
     color: var(--text-bright) !important;
     font-family: 'Plus Jakarta Sans', sans-serif !important;
     font-size: 16px !important;
+}
+
+[data-testid="stAppViewContainer"] {
+    position: relative !important;
+    isolation: isolate !important;
 }
 
 [data-testid="stAppViewContainer"]::before {
