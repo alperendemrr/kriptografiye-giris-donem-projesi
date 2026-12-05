@@ -334,33 +334,36 @@ html, body {
 }
 
 [data-testid="stAppViewContainer"] {
-    background-color: #050914 !important;
+    background: transparent !important;
+    color: var(--text-bright) !important;
+    font-family: 'Plus Jakarta Sans', sans-serif !important;
+    font-size: 16px !important;
+}
+
+[data-testid="stAppViewContainer"]::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-color: #050914;
     background-image:
         radial-gradient(900px circle at 16% -6%, rgba(34, 211, 238, 0.15), transparent 55%),
         radial-gradient(820px circle at 88% 4%, rgba(99, 102, 241, 0.15), transparent 52%),
         linear-gradient(rgba(56, 189, 248, 0.10) 1px, transparent 1px),
         linear-gradient(90deg, rgba(56, 189, 248, 0.10) 1px, transparent 1px),
         linear-gradient(rgba(148, 163, 184, 0.045) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(148, 163, 184, 0.045) 1px, transparent 1px) !important;
+        linear-gradient(90deg, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
     background-size:
         100% 100%,
         100% 100%,
         120px 120px,
         120px 120px,
         24px 24px,
-        24px 24px !important;
-    background-position:
-        0 0,
-        0 0,
-        -1px -1px,
-        -1px -1px,
-        -1px -1px,
-        -1px -1px !important;
-    background-attachment: fixed !important;
-    animation: none !important;
-    color: var(--text-bright) !important;
-    font-family: 'Plus Jakarta Sans', sans-serif !important;
-    font-size: 16px !important;
+        24px 24px;
+    background-position: 0 0, 0 0, -1px -1px, -1px -1px, -1px -1px, -1px -1px;
+    transform: translateZ(0);
+    will-change: transform;
 }
 
 p, li, span, label, .stMarkdown {
