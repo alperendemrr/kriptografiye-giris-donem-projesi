@@ -52,7 +52,7 @@ _DOGRULAMA_HATASI = (
 # 2. 128-BIT İLKEL POLİNOMLU LFSR (DOĞRUDAN TOHUM, ISINMASIZ, S-KUTUSUZ)
 # İlkel Polinom : p(x) = x^128 + x^29 + x^27 + x^2 + 1  (Periyot: 2^128 - 1)
 # Geribesleme   : f = x_1 XOR x_3 XOR x_28 XOR x_30
-# Anahtar Çıktı : k = B_1 XOR B_16
+# Anahtar Çıktı : k = B_1 (8 saat darbesinde dışarı çıkan byte)
 # =============================================================================
 
 class LFSR128:
@@ -87,14 +87,14 @@ class LFSR128:
         return self.durum & 0xFF
 
     def sonraki_byte_izli(self) -> Dict[str, Any]:
-        """8 saat darbesi ile 1 ham byte üretir ve çıkan B_1 ile giren B_16 baytlarını XOR'lar."""
+        """8 saat darbesi ile dışarı çıkan B_1 baytını doğrudan tur anahtarı olarak üretir."""
         onceki_durum = self.durum_hex()
         ham_byte = 0
         for _ in range(8):
             ham_byte = (ham_byte << 1) | self.sonraki_bit()
 
         sag_byte = self.durum & 0xFF
-        anahtar_byte = ham_byte ^ sag_byte
+        anahtar_byte = ham_byte
 
         return {
             "onceki_durum": onceki_durum,
@@ -230,7 +230,7 @@ class KMH128:
             raise ValueError("Hill matrisi mod 256 üzerinde tersinir değil (ebob(det(A), 256) ≠ 1)!")
         self.A_ters: Matris4x4 = self.hill_bilgi["A_ters"]
 
-        # 128-bit ilkel polinomlu LFSR (k = B_1 XOR B_16) ile tur_sayisi adet 4x4 anahtar üret
+        # 128-bit ilkel polinomlu LFSR (doğrudan B_1 çıktısı) ile tur_sayisi adet 4x4 anahtar üret
         self.lfsr = LFSR128(lfsr_hex)
         self.tur_anahtarlari: List[Matris4x4] = []
         self.anahtar_uretim_izi: List[List[Dict[str, Any]]] = []
