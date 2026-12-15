@@ -12,7 +12,6 @@ from hibrit_sifre import (
     KMH128,
     VARSAYILAN_HILL_4X4,
     Matris4x4,
-    cig_etkisi_blok_testi,
     hill_matris_analiz_mod256,
     rastgele_anahtar_uret,
 )
@@ -72,8 +71,6 @@ DEFAULT_STATE: Dict[str, Any] = {
     "key_lfsr": DEFAULT_LFSR_HEX,
     "key_rounds": 10,
     "enc_ct_out": "",
-    "enc_cig_ort": 0.0,
-    "enc_cig_p": 0.0,
     "dec_ct_in": "",
     "dec_lfsr_in": DEFAULT_LFSR_HEX,
     "dec_plain_out": "",
@@ -90,7 +87,6 @@ DEFAULT_STATE: Dict[str, Any] = {
     "inspect_r": 0,
     "inspect_c": 0,
     "trace_text_val": "Akdeniz Math!",
-    "trace_fmt_radio": "Hex (00–FF)",
     "test_rapor": None,
 }
 
@@ -119,28 +115,6 @@ def rastgele_lfsr_yukle() -> None:
     hx = rastgele_anahtar_uret()
     st.session_state["key_lfsr"] = hx
     st.session_state["dec_lfsr_in"] = hx
-
-
-def dogru_degerleri_yukle() -> None:
-    st.session_state["dec_lfsr_in"] = str(st.session_state.get("key_lfsr", DEFAULT_LFSR_HEX)).strip().upper()
-    if st.session_state.get("enc_ct_out"):
-        st.session_state["dec_ct_in"] = st.session_state["enc_ct_out"]
-    st.session_state["dec_status"] = ""
-    st.session_state["dec_msg"] = ""
-
-
-def tek_bit_boz_anahtar() -> None:
-    mevcut = str(st.session_state.get("key_lfsr", DEFAULT_LFSR_HEX)).strip().upper()
-    if len(mevcut) == 32:
-        try:
-            bozuk_val = int(mevcut, 16) ^ 1
-            if bozuk_val == 0:
-                bozuk_val = 2
-            st.session_state["dec_lfsr_in"] = f"{bozuk_val:032X}"
-            st.session_state["dec_status"] = ""
-            st.session_state["dec_msg"] = ""
-        except ValueError:
-            pass
 
 
 def lfsr_anahtar_sec(k_idx: int) -> None:
@@ -1209,13 +1183,15 @@ def render_chip_selector(
 
 
 def render_step_header(rozet: str, baslik: str, alt_bilgi: str, renk: str, bg_rgba: str) -> None:
+    baslik_html = f'<span class="step-title">{baslik}</span>' if baslik else ""
+    alt_html = f'<span class="step-sub">{alt_bilgi}</span>' if alt_bilgi else ""
     render_html(f"""
     <div class="step-frame-header" style="--step-color:{renk};--step-bg:{bg_rgba};">
     <div>
     <span class="step-badge">{rozet}</span>
-    <span class="step-title">{baslik}</span>
+    {baslik_html}
     </div>
-    <span class="step-sub">{alt_bilgi}</span>
+    {alt_html}
     </div>
     """)
 
@@ -1349,10 +1325,6 @@ def render_full_system_schematic(tur_sayisi: int) -> None:
     <div class="glass-card" style="padding:16px 18px 14px 18px;">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
     <span style="font-size:1.02rem;font-weight:800;color:#FFFFFF;">📐 KMH-128 Sistem Mimarisi (LFSR + CBC + {tur_sayisi} Tur)</span>
-    <div style="display:flex;flex-wrap:wrap;gap:6px;">
-    <span class="pill pill-emerald">Kip: CBC</span>
-    <span class="pill pill-cyan">Çözme: Ters Sıra · A⁻¹ · InvSBox</span>
-    </div>
     </div>
     <svg viewBox="0 0 920 356" width="100%" xmlns="http://www.w3.org/2000/svg" style="font-family:'Plus Jakarta Sans',sans-serif;">
     <defs>
@@ -1422,7 +1394,7 @@ def render_full_system_schematic(tur_sayisi: int) -> None:
 
     <div class="arch-legend">
     <div class="arch-leg-item"><b style="color:#FEF08A;">LFSR Anahtarı → LFSR:</b> 128-bit başlangıç anahtarı</div>
-    <div class="arch-leg-item"><b style="color:#DDD6FE;">LFSR (B₁ ⊕ B₁₆):</b> Her tur için üretilen tur anahtarı</div>
+    <div class="arch-leg-item"><b style="color:#DDD6FE;">LFSR → Kᵣ:</b> 8 saat darbesiyle çıkan B₁ baytlarından oluşan tur anahtarı</div>
     <div class="arch-leg-item"><b style="color:#6EE7B7;">CBC:</b> IV / Cᵢ₋₁ ile blok zincirleme</div>
     <div class="arch-leg-item"><b style="color:#FDA4AF;">S ve (A·S)ᵀ:</b> AES S-Kutusu ve sabit A matrisi (mod 256)</div>
     </div>
@@ -2028,7 +2000,7 @@ def render_lfsr_native_section(sifreleyici: KMH128, bicim: str) -> None:
     ilerleyen_darbe = ilerleyen_byte * 8
 
     if ilerleyen_byte == 0:
-        konum_notu = "📍 Şu an tam başlangıçtasın: K1(0,0) hücresi, doğrudan girdiğin 128-bit anahtar (B₁..B₁₆) ile ısınmasız olarak üretilir."
+        konum_notu = "📍 Şu an tam başlangıçtasın: K1(0,0) hücresi, doğrudan girdiğin 128-bit anahtar (B₁..B₁₆) ile üretilir."
     else:
         konum_notu = (
             f"📍 Şu an incelenen {k_ad}({r_pos},{c_pos}) hücresi için yazmaç, başlangıç anahtarının üzerine "
@@ -2037,11 +2009,10 @@ def render_lfsr_native_section(sifreleyici: KMH128, bicim: str) -> None:
 
     render_html(f"""
     <div class="seed-flow-card">
-    <div class="seed-flow-hdr">🔑 128-Bit LFSR Başlangıç Durumu (Doğrudan Tohum, Isınmasız)</div>
+    <div class="seed-flow-hdr">🔑 128-Bit LFSR Başlangıç Durumu</div>
     <div class="seed-box" style="--sc:#38BDF8;">
     <div class="seed-lbl">LFSR Anahtarı (B₁..B₁₆)</div>
     <div class="seed-hex">{hex_grupla(giris_hex)}</div>
-    <div class="seed-desc">Sol menüden girdiğin 128-bit anahtar herhangi bir özet veya ısınma turu olmadan doğrudan LFSR yazmacına yüklenir</div>
     </div>
     <div class="seed-offset-note">{konum_notu}</div>
     </div>
@@ -2070,40 +2041,25 @@ def render_lfsr_native_section(sifreleyici: KMH128, bicim: str) -> None:
     # Animasyonlu Klasik LFSR Diyagramı
     render_lfsr_animated_diagram(onc_hex, son_hex, ham_b, sag_b, k_ad, r_pos, c_pos)
 
-    # Çıkan B1 ve Giren B16 XOR 3'lü Kart Şeridi
-    render_html(f"""
-    <div class="filter-cards">
-    <div class="fstep" style="--fc:#34D399;">
-    <div class="fstep-lbl">Dışarı Çıkan Byte (B₁)</div>
-    <div class="fstep-main">B₁ = 0x{ham_b:02X}</div>
-    <div class="fstep-sub">Ondalık: {ham_b} · {ham_b:08b}</div>
-    </div>
-    <div class="fstep" style="--fc:#C084FC;">
-    <div class="fstep-lbl">Yeni En Sağ Byte (B₁₆)</div>
-    <div class="fstep-main">B₁₆ = 0x{sag_b:02X}</div>
-    <div class="fstep-sub">Ondalık: {sag_b} · {sag_b:08b}</div>
-    </div>
-    <div class="fstep" style="--fc:#22D3EE;">
-    <div class="fstep-lbl">XOR Sonucu → {k_ad}({r_pos},{c_pos})</div>
-    <div class="fstep-main">0x{ham_b:02X} ⊕ 0x{sag_b:02X} = 0x{k_val:02X}</div>
-    <div class="fstep-sub">Ondalık: {k_val}</div>
-    </div>
-    </div>
-    """)
-
-    col_xor, col_mat = st.columns([1.65, 1], gap="medium")
-    with col_xor:
-        render_vertical_xor_card(
-            baslik=f"{k_ad}({r_pos},{c_pos}) Hücresinin Alt Alta 8-Bit XOR Hesabı (B₁ ⊕ B₁₆)",
-            lbl1=f"Çıkan B₁ (0x{ham_b:02X})",
-            val1=ham_b,
-            lbl2=f"Giren B₁₆ (0x{sag_b:02X})",
-            val2=sag_b,
-            lbl_res=f"{k_ad}({r_pos},{c_pos})",
-            val_res=k_val,
-            renk="#FBBF24",
-            alt_not=f"Sağdaki <b>{k_ad}</b> matrisinde herhangi bir hücreye tıklayarak o hücrenin LFSR animasyonunu anında izleyebilirsin.",
-        )
+    col_info, col_mat = st.columns([1.65, 1], gap="medium")
+    with col_info:
+        render_html(f"""
+        <div class="zoom-box" style="--zc:#FBBF24;">
+        <div class="zoom-title">🔎 {k_ad}({r_pos},{c_pos}) Hücresinin Doğrudan LFSR Çıktısı (B₁)</div>
+        <div class="zoom-rule">8 saat darbesi sonunda yazmaçtan sola doğru dışarı çıkan <b>B₁</b> baytı doğrudan <b>{k_ad}({r_pos},{c_pos})</b> hücresine yazılır; geri besleme ile üretilen <b>B₁₆</b> ise yazmacın sağına eklenir.</div>
+        <div class="xor-stack">
+        <div class="xor-row">
+        <div class="xor-meta"><span class="xor-lbl">Çıkan B₁ → {k_ad}({r_pos},{c_pos})</span><span class="xor-val" style="color:#6EE7B7;">0x{k_val:02X} ({k_val})</span></div>
+        {bit_kutulari_html(k_val, "bb-out")}
+        </div>
+        <div class="xor-row">
+        <div class="xor-meta"><span class="xor-lbl">Yeni Sağ Byte (B₁₆)</span><span class="xor-val" style="color:#E9D5FF;">0x{sag_b:02X} ({sag_b})</span></div>
+        {bit_kutulari_html(sag_b, "bb-key")}
+        </div>
+        </div>
+        <div style="margin-top:10px;font-size:0.84rem;color:#CBD5E1;">Sağdaki <b>{k_ad}</b> matrisinde herhangi bir hücreye tıklayarak o hücrenin LFSR kaydırma animasyonunu anında izleyebilirsin.</div>
+        </div>
+        """)
     with col_mat:
         render_clickable_mat4_card(
             baslik=f"{k_ad} Anahtar Matrisi",
@@ -2125,9 +2081,8 @@ def render_lfsr_native_section(sifreleyici: KMH128, bicim: str) -> None:
                 f"<tr{tr_cls}>"
                 f"<td>({idx // 4},{idx % 4})</td>"
                 f"<td>{b['ham_bitler']}</td>"
-                f"<td style='color:#6EE7B7;font-weight:800;'>0x{b['ham_byte']:02X} ({b['ham_byte']})</td>"
-                f"<td style='color:#DDD6FE;font-weight:800;'>0x{b['sag_byte']:02X} ({b['sag_byte']})</td>"
-                f"<td style='color:#67E8F9;font-weight:800;'>0x{b['anahtar_byte']:02X} ({b['anahtar_byte']})</td>"
+                f"<td style='color:#6EE7B7;font-weight:800;'>0x{b['anahtar_byte']:02X}</td>"
+                f"<td style='color:#67E8F9;font-weight:800;'>{b['anahtar_byte']}</td>"
                 f"</tr>"
             )
         render_html(f"""
@@ -2135,7 +2090,7 @@ def render_lfsr_native_section(sifreleyici: KMH128, bicim: str) -> None:
         <table class="pro-table">
         <thead>
         <tr>
-        <th>Hücre</th><th>Dışarı Çıkan 8 Bit</th><th>B₁ (Çıktı)</th><th>B₁₆ (Yeni)</th><th>Anahtar k = B₁ ⊕ B₁₆</th>
+        <th>Hücre</th><th>Dışarı Çıkan 8 Bit (B₁)</th><th>Anahtar (Hex)</th><th>Anahtar (Ondalık)</th>
         </tr>
         </thead>
         <tbody>{"".join(satirlar)}</tbody>
@@ -2644,7 +2599,7 @@ def render_utf8_and_blocks(metin: str, ham_veri: bytes, tamamlanmis: bytes, ekle
     <div class="pro-table-wrap">
     <table class="pro-table">
     <thead>
-    <tr><th>Karakter</th><th>Unicode</th><th>Ondalık</th><th>Hex</th><th>İkilik (8-bit UTF-8)</th></tr>
+    <tr><th>Karakter</th><th>Unicode</th><th>Ondalık</th><th>Hex</th><th>İkilik (8-bit)</th></tr>
     </thead>
     <tbody>{"".join(rows)}</tbody>
     </table>
@@ -2671,7 +2626,6 @@ with st.sidebar:
     """)
 
     st.markdown("#### 1. Sabit 4×4 Hill Matrisi $A$ (mod 256)")
-    st.caption("Sabit matris kullanılır (değiştirilemez)")
 
     hill_A: Matris4x4 = [satir[:] for satir in VARSAYILAN_HILL_4X4]
     h_analiz = hill_matris_analiz_mod256(hill_A)
@@ -2715,13 +2669,7 @@ with st.sidebar:
     st.divider()
     st.markdown("#### 3. Adım Adım Anlatım Ayarları")
 
-    bicim_sec = st.radio(
-        "Matris Gösterimi",
-        options=["Hex (00–FF)", "Ondalık (0–255)"],
-        key="trace_fmt_radio",
-        horizontal=True,
-    ) or "Hex (00–FF)"
-    bicim = "hex" if bicim_sec.startswith("Hex") else "dec"
+    bicim = "hex"
 
     st.caption("Sabit CBC Başlangıç Vektörü (IV)")
     aktif_iv_hex = SABIT_ORNEK_IV_HEX
@@ -2732,14 +2680,6 @@ with st.sidebar:
     <div style="background:rgba(56,189,248,0.1);border:1px solid rgba(56,189,248,0.34);border-radius:12px;padding:11px 13px;font-size:0.82rem;color:#E2E8F0;line-height:1.55;margin-top:8px;">
     <b style="color:#67E8F9;">Kip: CBC (128-Bit Blok Zincirleme)</b><br/>
     Her 16-byte blok PKCS#7 ile tamamlanır ve sabit 16-byte IV kullanılarak CBC kipiyle zincirlenir.
-    </div>
-    """)
-
-    render_html("""
-    <div style="background:rgba(245,158,11,0.09);border:1px solid rgba(251,191,36,0.34);border-radius:12px;padding:11px 13px;font-size:0.8rem;color:#FEF3C7;line-height:1.52;margin-top:10px;">
-    <b style="color:#FDE68A;">Akademik & Gizlilik Notu:</b><br/>
-    • Eğitim ve deneysel tasarım prototipidir; LFSR anahtar çizelgesi bağımsız kriptoanalizden geçmemiştir.<br/>
-    • Şifreleme sunucu tarafında çalışır; gerçek hassas verilerinizi girmeyiniz.
     </div>
     """)
 
@@ -2788,30 +2728,27 @@ if aktif_sayfa == "metin":
         render_step_header(
             "ŞİFRELEME",
             "Açık Metinden Şifreli Pakete",
-            "CBC + PKCS#7",
+            "",
             "#22D3EE",
             "rgba(34,211,238,0.14)",
         )
         metin_in = st.text_area(
-            "Açık Metin (Türkçe / UTF-8, en fazla 5000 karakter)",
+            "Açık Metin (Türkçe, en fazla 5000 karakter)",
             value="Akdeniz Üniversitesi Matematik Bölümü — KMH-128 Projesi",
             height=125,
             max_chars=5000,
             key="enc_plain_in",
         ) or ""
 
-        if st.button("🚀 Metni CBC ile Şifrele", type="primary", width="stretch", key="btn_enc"):
+        if st.button("🚀 Metni Şifrele", type="primary", width="stretch", key="btn_enc"):
             if not metin_in:
                 st.warning("Lütfen şifrelenecek bir metin gir.")
             else:
                 ham = metin_in.encode("utf-8")
                 _, ct = sifreleyici.sifrele_cbc(ham, iv=aktif_iv_bytelar)
                 ct_hex = ct.hex().upper()
-                cig_olcum = cig_etkisi_blok_testi(sifreleyici, deneme_sayisi=64)
 
                 st.session_state["enc_ct_out"] = ct_hex
-                st.session_state["enc_cig_ort"] = cig_olcum["ortalama_%"]
-                st.session_state["enc_cig_p"] = cig_olcum["p_degeri"]
 
                 st.session_state["dec_ct_in"] = ct_hex
                 st.session_state["dec_lfsr_in"] = lfsr_hex.strip().upper()
@@ -2819,7 +2756,7 @@ if aktif_sayfa == "metin":
                 st.session_state["dec_msg"] = ""
 
         st.text_input(
-            "Başlangıç Vektörü — IV (Hex, 16 Byte · Sabit)",
+            "Başlangıç Vektörü",
             value=aktif_iv_hex,
             disabled=True,
             key="enc_iv_fixed_view",
@@ -2828,50 +2765,19 @@ if aktif_sayfa == "metin":
         if st.session_state["enc_ct_out"]:
             st.text_area("Şifreli Metin (Hex)", height=105, key="enc_ct_out")
 
-            paket_icerik = (
-                f"ALGORITMA: KMH-128 (CBC)\n"
-                f"TUR: {tur_sayisi}\n"
-                f"IV: {aktif_iv_hex}\n"
-                f"CIPHERTEXT: {st.session_state['enc_ct_out']}\n"
-            )
-            st.download_button(
-                "💾 Şifreli Paketi (.txt) İndir",
-                data=paket_icerik.encode("utf-8"),
-                file_name="kmh128_sifreli_paket.txt",
-                mime="text/plain",
-                width="stretch",
-                key="dl_enc_pkg",
-            )
-
-            mc1, mc2 = st.columns(2)
-            mc1.metric(
-                "Ham Blok Çığ Etkisi (64 deneme)",
-                f"%{st.session_state['enc_cig_ort']:.2f}",
-                f"p = {st.session_state['enc_cig_p']:.4f}",
-            )
-            mc2.metric(
-                "Şifreli Uzunluk",
-                f"{len(st.session_state['enc_ct_out']) // 2} Byte",
-                f"CBC · {tur_sayisi} Tur",
-            )
-
     with col_c:
         render_step_header(
             "ŞİFRE ÇÖZME",
-            "CBC Şifre Çözme & 1-Bit Testi",
-            "Doğrudan CBC Çözme",
+            "",
+            "",
             "#34D399",
             "rgba(52,211,153,0.14)",
         )
         coz_lfsr = st.text_input("Çözme 128-Bit LFSR Anahtarı (32 Hex)", max_chars=32, key="dec_lfsr_in") or ""
 
-        q1, q2 = st.columns(2, gap="small")
-        q1.button("✅ Doğruları Yükle", width="stretch", on_click=dogru_degerleri_yukle, key="btn_ok_key")
-        q2.button("⚠️ Anahtar 1-Bit", width="stretch", on_click=tek_bit_boz_anahtar, key="btn_bad_key")
-
         ct_hex_in = st.text_area("Şifreli Metin (Hex)", height=105, max_chars=24000, key="dec_ct_in") or ""
         st.text_input(
-            "Başlangıç Vektörü — IV (Hex, 16 Byte · Sabit)",
+            "Başlangıç Vektörü",
             value=aktif_iv_hex,
             disabled=True,
             key="dec_iv_fixed_view",
@@ -2899,14 +2805,6 @@ if aktif_sayfa == "metin":
         if st.session_state["dec_status"] == "ok":
             st.success(st.session_state["dec_msg"])
             st.code(st.session_state["dec_plain_out"], language=None)
-            st.download_button(
-                "💾 Çözülen Metni (.txt) İndir",
-                data=st.session_state["dec_plain_out"].encode("utf-8"),
-                file_name="kmh128_cozulen_metin.txt",
-                mime="text/plain",
-                width="stretch",
-                key="dl_dec_plain",
-            )
         elif st.session_state["dec_status"] == "err":
             st.error(st.session_state["dec_msg"])
         elif st.session_state["dec_status"] == "warn":
@@ -2944,7 +2842,7 @@ elif aktif_sayfa == "adim":
     # Açık metin giriş kutusu YALNIZCA 1. aşamada gösterilir; diğer aşamalarda hafızadan okunur
     if aktif_asama == 1:
         girilen = st.text_input(
-            "İncelenecek Açık Metin (Örn: 1 blokluk kısa metin, maks. 64 karakter)",
+            "İncelenecek Açık Metin (maks. 64 karakter)",
             value=str(st.session_state["trace_text_val"]),
             max_chars=64,
             key="trace_text_widget",
@@ -2962,7 +2860,7 @@ elif aktif_sayfa == "adim":
         if aktif_asama == 1:
             render_step_header(
                 "AŞAMA 1 / 4",
-                "Metnin Sayılara Dönüşümü (UTF-8) ve 16-Byte (128-Bit) Bloklama",
+                "Metnin Sayılara Dönüşümü ve 16-Byte (128-Bit) Bloklama",
                 "Her 16 byte bir 4×4 durum matrisi oluşturur",
                 "#38BDF8",
                 "rgba(56,189,248,0.16)",
@@ -2998,7 +2896,7 @@ elif aktif_sayfa == "adim":
             render_step_header(
                 "BÖLÜM B",
                 f"128-Bit İlkel Polinomlu LFSR (K₁ .. K{tur_sayisi})",
-                "Animasyonlu Geri Besleme + B₁ ⊕ B₁₆",
+                "Animasyonlu Geri Besleme · Doğrudan B₁ Çıktısı",
                 "#FBBF24",
                 "rgba(251,191,36,0.16)",
             )
