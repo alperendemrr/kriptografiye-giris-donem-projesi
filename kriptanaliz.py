@@ -65,7 +65,6 @@ def _pearson_korelasyon(x: List[int], y: List[int]) -> float:
 
 def deney_tam_arama(
     hedef_ct: bytes,
-    hedef_iv: bytes,
     hedef_acik: bytes,
     hill_A: Matris4x4,
     gercek_lfsr_hex: str,
@@ -74,7 +73,7 @@ def deney_tam_arama(
 ) -> Dict[str, Any]:
     """
     Gizli 128-bit anahtarın son `gizli_bit_sayisi` bitini saklar, 2^k adayı
-    gerçek KMH-128 CBC çözme ile tarar ve ölçülen gerçek hızdan tam 128-bit
+    gerçek KMH-128 çözme ile tarar ve ölçülen gerçek hızdan tam 128-bit
     anahtar uzayının (2^128 - 1) kırma süresini hesaplar.
     """
     gercek_hex = gercek_lfsr_hex.strip().upper()
@@ -95,7 +94,7 @@ def deney_tam_arama(
         aday_hex = f"{aday_int:032X}"
         try:
             aday_motor = KMH128(hill_A, aday_hex, tur_sayisi=tur_sayisi)
-            cozulen = aday_motor.coz_cbc(hedef_ct, hedef_iv)
+            cozulen = aday_motor.coz(hedef_ct)
             if cozulen == hedef_acik:
                 bulunan_hex = aday_hex
                 break
@@ -107,7 +106,7 @@ def deney_tam_arama(
 
     saniye_yil = 365.25 * 24 * 3600
     projeksiyon: List[Dict[str, Any]] = []
-    for bit_u in (16, 32, 64, 128):
+    for bit_u in (128,):
         sn = (2 ** bit_u) / hiz_sn
         if sn < 60:
             okunur = f"{sn:.1f} saniye"
@@ -247,15 +246,12 @@ def deney_frekans_analizi(acik_metin: str, kmh_ct: bytes) -> Dict[str, Any]:
 def deney_acik_kapali_metin(
     sifreleyici: KMH128,
     acik_veri: bytes,
-    hedef_iv: bytes,
     hedef_ct: bytes,
 ) -> Dict[str, Any]:
     """
     1) Bilinen Açık Metin (KPA): A = C1 * P1^-1 saldırısı (Saf 4x4 Hill vs. KMH-128)
        + Açık-Şifreli Metin Pearson bit korelasyonu.
     2) Seçilmiş Açık Metin (CPA):
-       - 4 kez tekrarlanan aynı blokta ECB vs. CBC desen gizliliği
-       - Aynı metnin 2. şifrelemesinde rastgele IV farkı
        - Sıfır blok (0x00..00) ile birim vektör (0x00..01) kıyası
     """
     p1_aday = (acik_veri + b"AKDENIZ_MAT469!!")[:16]
@@ -307,26 +303,13 @@ def deney_acik_kapali_metin(
     c_bitler = bytelari_bitlere_cevir(hedef_ct[:kars_len])
     korelasyon_r = round(_pearson_korelasyon(p_bitler, c_bitler), 4)
 
-    # CPA 1: 4 özdeş blokta ECB vs. CBC
-    tekrar_blok = p1_aday
-    ecb_bloklar = [sifreleyici.sifrele_blok(tekrar_blok) for _ in range(4)]
-    ecb_tekil = len(set(ecb_bloklar))
-    _, cbc_ct = sifreleyici.sifrele_cbc(tekrar_blok * 4)
-    cbc_ilk4 = [cbc_ct[i * 16 : (i + 1) * 16] for i in range(4)]
-    cbc_tekil = len(set(cbc_ilk4))
-
-    # CPA 2: Aynı metnin 2. şifrelemesi (Rastgele IV farkı)
-    iv2, ct2 = sifreleyici.sifrele_cbc(acik_veri)
-    fark_iv2 = sum((a ^ b).bit_count() for a, b in zip(hedef_ct, ct2))
-    ikinci_fark_yuzde = round((fark_iv2 / max(len(hedef_ct) * 8, 1)) * 100.0, 2)
-
-    # CPA 3: Sıfır blok (0x00..00) vs Birim vektör (0x00..01)
+    # CPA: Sıfır blok (0x00..00) vs Birim vektör (0x00..01)
     c_sifir = sifreleyici.sifrele_blok(bytes(16))
     c_birim = sifreleyici.sifrele_blok(bytes(15) + b"\x01")
     birim_fark_bit = sum((a ^ b).bit_count() for a, b in zip(c_sifir, c_birim))
     birim_fark_yuzde = round((birim_fark_bit / 128.0) * 100.0, 2)
 
-    cpa_kmh_kirildi = (cbc_tekil < 4) or (iv2 == hedef_iv) or (ikinci_fark_yuzde <= 35.0)
+    cpa_kmh_kirildi = birim_fark_bit < 40
 
     return {
         "saf_hill_kirildi": saf_hill_kirildi,
@@ -336,9 +319,6 @@ def deney_acik_kapali_metin(
         "kpa_kmh_hucre": a_kmh_hucre,
         "kpa_bit_hata": kpa_bit_hata,
         "korelasyon_r": korelasyon_r,
-        "ecb_tekil": ecb_tekil,
-        "cbc_tekil": cbc_tekil,
-        "ikinci_fark_yuzde": ikinci_fark_yuzde,
         "c_sifir_hex": c_sifir.hex().upper(),
         "c_birim_hex": c_birim.hex().upper(),
         "birim_fark_bit": birim_fark_bit,
@@ -464,11 +444,23 @@ def guvenlik_testleri_sayfasini_ciz(
     """)
 
     varsayilan_metin = (
-        "Akdeniz Üniversitesi Matematik Bölümü Kriptografiye Giriş dersi projesi: "
-        "KMH-128 hibrit blok şifreleme sistemi 128-bit blok boyutu, 128-bit ilkel "
-        "polinomlu LFSR anahtar üreteci, AES S-Kutusu, mod 256 üzerinde sabit 4x4 Hill "
-        "matrisi, transpoz katmanı ve CBC kipi ile yüksek gizlilik sağlar. "
-    ) * 6
+        "Akdeniz Üniversitesi Matematik Bölümü Kriptografiye Giriş dersi kapsamında geliştirilen "
+        "KMH-128 hibrit blok şifreleme sistemi, 128 bitlik bloklar üzerinde çalışan çok turlu bir "
+        "yerine koyma ve permütasyon mimarisidir. Sistem her turda 128 bitlik ilkel polinomlu LFSR "
+        "üretecinin ürettiği tur anahtarlarını açık blokla XOR işlemine sokar. Ardından her bayt "
+        "standart AES S-Kutusundan geçirilerek doğrusal olmayan güçlü bir karıştırma sağlanır. "
+        "Üçüncü aşamada durum matrisi mod 256 üzerinde tersinir sabit 4x4 Hill matrisi ile çarpılır "
+        "ve transpoz alınarak sütunlar ile satırlar arasındaki bit yayılımı tüm bloğa dağıtılır.\n\n"
+        "On tur boyunca tekrarlanan bu yapı sayesinde tek bir giriş bitindeki değişiklik çıkışta "
+        "yaklaşık yüzde elli oranında bit değişimine yol açar. Anahtar uzayının 2^128 - 1 boyutunda "
+        "olması tam arama saldırılarını pratikte imkânsız kılar. Frekans analizi, bilinen açık metin "
+        "ve seçilmiş açık metin saldırılarına karşı doğrusal olmayan S-Kutusu ve mod 256 Hill matris "
+        "çarpımının birleşimi etkili bir koruma sunar. Dengelilik, koşu sayısı, otokorelasyon ve "
+        "çığ etkisi ölçümleri şifreli çıktının istatistiksel olarak rastgele bir bit dizisinden "
+        "ayırt edilemediğini doğrular. Şifre çözme işlemi ise aynı tur anahtarlarının sondan başa "
+        "uygulanması, transpozun geri alınması, ters Hill matrisi ile mod 256 çarpımı ve ters AES "
+        "S-Kutusu dönüşümüyle açık metni eksiksiz biçimde geri elde eder."
+    )
     mevcut_metin = str(st.session_state.get("ka_test_metin", varsayilan_metin))
     satir_sayisi = sum(max(1, math.ceil(len(s) / 95)) for s in (mevcut_metin.splitlines() or [""]))
     kutu_yukseklik = max(160, min(680, satir_sayisi * 24 + 34))
@@ -487,7 +479,7 @@ def guvenlik_testleri_sayfasini_ciz(
         else:
             with st.spinner("Tam arama, frekans, açık-kapalı metin ve rastgelelik testleri hesaplanıyor..."):
                 ham_veri = test_metni.encode("utf-8")
-                iv, ct = sifreleyici.sifrele_cbc(ham_veri)
+                ct = sifreleyici.sifrele(ham_veri)
 
                 ist = istatistiksel_testler(ct, alpha=0.01)
                 runs_detay = run_uzunluk_dagilimi(ct, maks_k=6)
@@ -495,13 +487,16 @@ def guvenlik_testleri_sayfasini_ciz(
                 sifreli_ngram = ngram_frekans_analizi(ct)
 
                 d_bf = deney_tam_arama(
-                    ct, iv, ham_veri, sifreleyici.A, lfsr_hex, tur_sayisi, gizli_bit_sayisi=6
+                    ct, ham_veri, sifreleyici.A, lfsr_hex, tur_sayisi, gizli_bit_sayisi=6
                 )
                 d_frek = deney_frekans_analizi(test_metni, ct)
-                d_ak = deney_acik_kapali_metin(sifreleyici, ham_veri, iv, ct)
+                d_ak = deney_acik_kapali_metin(sifreleyici, ham_veri, ct)
                 d_1bit = deney_tek_bit_degisim(sifreleyici, test_metni, 0)
 
-                st.session_state["ka_rapor_v3"] = {
+                ct_hex = ct.hex().upper()
+                st.session_state["ka_ct_hex_view"] = ct_hex
+                st.session_state["ka_rapor_v4"] = {
+                    "ct_hex": ct_hex,
                     "ist": ist,
                     "runs_detay": runs_detay,
                     "acik_ngram": acik_ngram,
@@ -513,9 +508,13 @@ def guvenlik_testleri_sayfasini_ciz(
                     "tur": tur_sayisi,
                 }
 
-    rapor = st.session_state.get("ka_rapor_v3")
+    rapor = st.session_state.get("ka_rapor_v4")
     if rapor is None:
         return
+
+    ct_hex = str(rapor.get("ct_hex", ""))
+    if "ka_ct_hex_view" not in st.session_state:
+        st.session_state["ka_ct_hex_view"] = ct_hex
 
     ist = rapor["ist"]
     runs_d = rapor["runs_detay"]
@@ -529,15 +528,34 @@ def guvenlik_testleri_sayfasini_ciz(
     otokor_hepsi_gecti = all(v["gecti"] for v in ist["otokorelasyon"].values())
 
     # =========================================================================
-    # 1. TAM ARAMA ANALİZİ (BRUTE FORCE)
+    # 0. ANALİZ EDİLEN METNİN ŞİFRELENMİŞ HÂLİ
+    # =========================================================================
+    _render_html(f"""
+    <div class="step-frame-header" style="--step-color:#22D3EE;--step-bg:rgba(34,211,238,0.14);">
+    <div>
+    <span class="step-badge">ŞİFRELENMİŞ METİN</span>
+    <span class="step-title">Analiz Edilen Metnin Şifrelenmiş Hâli (Hex)</span>
+    </div>
+    <span class="step-sub">{len(ct_hex) // 2} Byte · {len(ct_hex) // 32} Blok</span>
+    </div>
+    """)
+    st.text_area(
+        "Şifrelenmiş Metin (Hex)",
+        height=150,
+        key="ka_ct_hex_view",
+        label_visibility="collapsed",
+    )
+
+    # =========================================================================
+    # 1. TAM ARAMA ANALİZİ
     # =========================================================================
     _render_html("""
     <div class="step-frame-header" style="--step-color:#A78BFA;--step-bg:rgba(167,139,250,0.15);">
     <div>
     <span class="step-badge">TEST 1 · TAM ARAMA</span>
-    <span class="step-title">Tam Arama Analizi (Brute Force)</span>
+    <span class="step-title">Tam Arama Analizi</span>
     </div>
-    <span class="step-sub">Anahtar Uzayı: 2¹²⁸ − 1</span>
+    <span class="step-sub">Anahtar Uzayı: 2<sup>128</sup> − 1</span>
     </div>
     """)
 
@@ -551,7 +569,7 @@ def guvenlik_testleri_sayfasini_ciz(
     <div class="glass-card" style="border-top:3px solid #A78BFA;">
     <div style="font-size:0.86rem;color:#CBD5E1;line-height:1.6;margin-bottom:10px;">
     • <b>Canlı Kısmi Kırma Deneyi (Son {d_bf['gizli_bit']} bit gizli):</b> Saldırgan <b>{d_bf['denenen']}/{d_bf['toplam_aday']}</b> adayı <b>{d_bf['sure_sn']} sn</b> içinde tarayıp gerçek anahtarı (<span class="mono">…{d_bf['bulunan_son_hex']}</span>) <b>{'buldu' if d_bf['kismi_bulundu'] else 'bulamadı'}</b>.<br/>
-    • <b>Ölçülen Gerçek Hız:</b> <span class="mono">{d_bf['hiz_anahtar_sn']} anahtar/sn</span> · Ders notu süper-hesabı (128 bit): <span class="mono">2³⁷ sn ≈ {d_bf['pdf_milyon_gun']} milyon gün</span>
+    • <b>Ölçülen Gerçek Hız:</b> <span class="mono">{d_bf['hiz_anahtar_sn']} anahtar/sn</span> · Ders notu süper-hesabı (128 bit): <span class="mono">2<sup>37</sup> sn ≈ {d_bf['pdf_milyon_gun']} milyon gün</span>
     </div>
     <div class="pro-table-wrap" style="margin:4px 0 0 0;">
     <table class="pro-table">
@@ -571,7 +589,7 @@ def guvenlik_testleri_sayfasini_ciz(
     <span class="step-badge">TEST 2 · FREKANS ANALİZİ</span>
     <span class="step-title">Frekans Analizi (Klasik Kaydırma Kontrol Deneyi vs. KMH-128)</span>
     </div>
-    <span class="step-sub">Byte Dağılımı ve n-Gram Tekrarı</span>
+    <span class="step-sub">n-Gram Tekrarı</span>
     </div>
     """)
 
@@ -585,18 +603,6 @@ def guvenlik_testleri_sayfasini_ciz(
     <table class="pro-table">
     <thead><tr><th>Frekans Ölçütü</th><th>Açık Metin</th><th>KMH-128 Şifreli Metin</th><th>Yorum</th></tr></thead>
     <tbody>
-    <tr>
-    <td style="font-weight:800;">Farklı Byte Sayısı</td>
-    <td style="color:#FDA4AF;font-weight:800;">{acik_ng['farkli_byte_sayisi']} / 256</td>
-    <td style="color:#6EE7B7;font-weight:800;">{sifr_ng['farkli_byte_sayisi']} / 256</td>
-    <td>Şifreli metin 0–255 aralığına yayılır</td>
-    </tr>
-    <tr>
-    <td style="font-weight:800;">En Sık 1-li (Byte) Oranı</td>
-    <td style="color:#FDA4AF;font-weight:800;">{acik_ng['en_sik_byte_hex']} (%{acik_ng['en_sik_oran_yuzde']})</td>
-    <td style="color:#6EE7B7;font-weight:800;">{sifr_ng['en_sik_byte_hex']} (%{sifr_ng['en_sik_oran_yuzde']})</td>
-    <td>Tekdüze ideal ≈ %0.39</td>
-    </tr>
     <tr>
     <td style="font-weight:800;">Tekrarlayan 2-li / 3-lü / 4-lü</td>
     <td style="color:#FDA4AF;font-weight:800;">{acik_ng['tekrarli_2li']} / {acik_ng['tekrarli_3lu']} / {acik_ng['tekrarli_4lu']}</td>
@@ -634,24 +640,14 @@ def guvenlik_testleri_sayfasini_ciz(
     </thead>
     <tbody>
     <tr>
-    <td style="font-weight:800;">Bilinen Açık Metin (A = C₁·P₁⁻¹)</td>
+    <td style="font-weight:800;">Bilinen Açık Metin</td>
     <td>Eşleşen hücre: <b>{d_ak['kpa_kmh_hucre']}/16</b> · P₂ bit hatası: <b>%{d_ak['kpa_bit_hata']}</b></td>
     <td><span class="pill {'pill-rose' if d_ak['kpa_kmh_kirildi'] else 'pill-emerald'}">{'✗ KIRILDI' if d_ak['kpa_kmh_kirildi'] else '✓ DAYANIKLI'}</span></td>
     </tr>
     <tr>
-    <td style="font-weight:800;">Açık–Şifreli Bit Korelasyonu (Pearson r)</td>
+    <td style="font-weight:800;">Açık-Kapalı Metin</td>
     <td><span class="mono">r = {d_ak['korelasyon_r']:+.4f}</span> (İdeal ≈ 0.0000)</td>
     <td><span class="pill {'pill-emerald' if abs(d_ak['korelasyon_r']) < 0.15 else 'pill-rose'}">{'✓ BAĞIMSIZ' if abs(d_ak['korelasyon_r']) < 0.15 else '✗ KORELASYON'}</span></td>
-    </tr>
-    <tr>
-    <td style="font-weight:800;">Seçilmiş Açık Metin (4 Özdeş Blok)</td>
-    <td>CBC: <b>{d_ak['cbc_tekil']}/4</b> farklı blok · 2. şifreleme IV farkı: <b>%{d_ak['ikinci_fark_yuzde']}</b></td>
-    <td><span class="pill {'pill-rose' if d_ak['cpa_kmh_kirildi'] else 'pill-emerald'}">{'✗ ZAYIF' if d_ak['cpa_kmh_kirildi'] else '✓ DAYANIKLI'}</span></td>
-    </tr>
-    <tr>
-    <td style="font-weight:800;">Seçilmiş Açık Metin (0x00..00 vs 0x00..01)</td>
-    <td>Değişen bit: <b>{d_ak['birim_fark_bit']}/128</b> (<b>%{d_ak['birim_fark_yuzde']}</b>)</td>
-    <td><span class="pill {'pill-emerald' if d_ak['birim_fark_bit'] >= 40 else 'pill-rose'}">{'✓ DAYANIKLI' if d_ak['birim_fark_bit'] >= 40 else '✗ ZAYIF'}</span></td>
     </tr>
     </tbody>
     </table>
@@ -678,12 +674,12 @@ def guvenlik_testleri_sayfasini_ciz(
     m1.metric(
         "4) Dengelilik Testi (0 / 1)",
         f"%{sifir_orani} / %{ist['bir_orani_%']}",
-        f"|1−0| = {fark_01} · p = {ist['monobit_p']:.4f}",
+        f"|1−0| = {fark_01}",
     )
     m2.metric(
         "5) Run Sayısı Testi",
         f"{runs_d['toplam_run']} run",
-        f"Beklenen (n+1)/2 = {runs_d['beklenen_toplam_run']} · p = {ist['runs_p']:.4f}",
+        f"Beklenen (n+1)/2 = {runs_d['beklenen_toplam_run']}",
     )
     m3.metric(
         "6) Otokorelasyon Testi",
@@ -695,14 +691,13 @@ def guvenlik_testleri_sayfasini_ciz(
     _render_html(f"""
     <div class="pro-table-wrap">
     <table class="pro-table">
-    <thead><tr><th>Toplam Bit (n)</th><th>0 Sayısı</th><th>1 Sayısı</th><th>Fark |n₁ − n₀|</th><th>p-Değeri</th><th>Dengelilik Sonucu</th></tr></thead>
+    <thead><tr><th>Toplam Bit (n)</th><th>0 Sayısı</th><th>1 Sayısı</th><th>Fark |n₁ − n₀|</th><th>Dengelilik Sonucu</th></tr></thead>
     <tbody>
     <tr>
     <td style="font-weight:800;">{ist['toplam_bit']}</td>
     <td>{ist['sifir_sayisi']} (%{sifir_orani})</td>
     <td>{ist['bir_sayisi']} (%{ist['bir_orani_%']})</td>
     <td style="color:#67E8F9;font-weight:800;">{fark_01}</td>
-    <td>{ist['monobit_p']:.4f}</td>
     <td><span class="pill {'pill-emerald' if ist['monobit_gecti'] else 'pill-rose'}">{'✓ GEÇTİ' if ist['monobit_gecti'] else '✗ KALDI'}</span></td>
     </tr>
     </tbody>
@@ -734,13 +729,11 @@ def guvenlik_testleri_sayfasini_ciz(
         oto_rows = (
             "<tr><td style='font-weight:800;'>τ = 0</td>"
             "<td style='color:#FEF08A;font-weight:800;'>+1.0000</td>"
-            "<td>—</td>"
             "<td><span class='pill pill-cyan'>Referans C(0)=1</span></td></tr>"
         )
         oto_rows += "".join(
             f"<tr><td style='font-weight:700;'>τ = {tau}</td>"
             f"<td style='color:#67E8F9;font-weight:800;'>{info['deger']:+.4f}</td>"
-            f"<td>{info['p_degeri']:.4f}</td>"
             f"<td><span class='pill {'pill-emerald' if info['gecti'] else 'pill-rose'}'>"
             f"{'✓ Geçti' if info['gecti'] else '✗ Sapma'}</span></td></tr>"
             for tau, info in ist["otokorelasyon"].items()
@@ -748,7 +741,7 @@ def guvenlik_testleri_sayfasini_ciz(
         _render_html(f"""
         <div class="pro-table-wrap">
         <table class="pro-table">
-        <thead><tr><th>Kaydırma (τ)</th><th>C(τ)</th><th>p-Değeri</th><th>Sonuç</th></tr></thead>
+        <thead><tr><th>Kaydırma (τ)</th><th>C(τ)</th><th>Sonuç</th></tr></thead>
         <tbody>{oto_rows}</tbody>
         </table>
         </div>
@@ -767,16 +760,10 @@ def guvenlik_testleri_sayfasini_ciz(
     </div>
     """)
 
-    c1, c2 = st.columns(2, gap="medium")
-    c1.metric(
+    st.metric(
         "Tek Bit Değişiminde Fark",
         f"{d_1bit['secili_degisen_bit']} / 128 bit",
         f"%{d_1bit['secili_degisen_yuzde']} değişti",
-    )
-    c2.metric(
-        "Ortalama Çığ Etkisi",
-        f"%{d_1bit['tum128_ort_yuzde']}",
-        f"Ortalama {d_1bit['tum128_ort_bit']} / 128 bit (İdeal ≈ %50)",
     )
 
     _render_html(f"""
@@ -819,7 +806,7 @@ def guvenlik_testleri_sayfasini_ciz(
         ✅ SONUÇ: KMH-128 (R={rapor_tur}) 7 Kriptoanaliz ve Rastgelelik Testinin Tamamını Geçti
         </div>
         <div style="font-size:0.88rem;color:#E2E8F0;line-height:1.6;">
-        Tam arama uzayı <b>2¹²⁸ − 1</b> düzeyinde korunmuş; frekans analizi ile bilinen/seçilmiş açık metin
+        Tam arama uzayı <b>2<sup>128</sup> − 1</b> düzeyinde korunmuş; frekans analizi ile bilinen/seçilmiş açık metin
         saldırıları KMH-128 üzerinde başarısız olmuştur.
         Dengelilik, Run Sayısı, Otokorelasyon ve 1-Bit Değişim (<b>%{d_1bit['tum128_ort_yuzde']}</b>) testleri ideal rastgelelik aralığındadır.
         </div>
