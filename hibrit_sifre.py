@@ -44,7 +44,7 @@ VARSAYILAN_HILL_4X4: Matris4x4 = [
 _MASK_128 = (1 << 128) - 1
 
 _DOGRULAMA_HATASI = (
-    "Çözme başarısız: anahtar, IV veya şifreli veri hatalı."
+    "Çözme başarısız: anahtar veya şifreli veri hatalı."
 )
 
 
@@ -214,7 +214,7 @@ def tamamlama_kaldir(veri: bytes) -> bytes:
 
 
 # =============================================================================
-# 4. KMH-128 HİBRİT BLOK ŞİFRE MOTORU (CBC + MOD 256 SABİT HİLL MATRİSİ)
+# 4. KMH-128 HİBRİT BLOK ŞİFRE MOTORU (128-BİT BLOK + MOD 256 SABİT HİLL MATRİSİ)
 # =============================================================================
 
 class KMH128:
@@ -342,41 +342,21 @@ class KMH128:
             b8, b9, b10, b11, b12, b13, b14, b15,
         ))
 
-    def sifrele_cbc_ham(self, veri: bytes, iv: Optional[bytes] = None) -> Tuple[bytes, bytes]:
-        """128-bit CBC şifreleme (PKCS#7 tamamlamalı)."""
-        if iv is None:
-            iv = secrets.token_bytes(16)
-        if len(iv) != 16:
-            raise ValueError("IV (Başlangıç Vektörü) tam 16 byte (32 Hex karakter) olmalıdır.")
+    def sifrele(self, veri: bytes) -> bytes:
+        """128-bit blok şifreleme (PKCS#7 tamamlamalı, bağımsız bloklar)."""
         tam = tamamlama_ekle(veri)
-        onceki = iv
         cikti: List[bytes] = []
         for i in range(0, len(tam), 16):
-            girdi = bytes(a ^ b for a, b in zip(tam[i : i + 16], onceki))
-            sifreli_blok = self.sifrele_blok(girdi)
-            cikti.append(sifreli_blok)
-            onceki = sifreli_blok
-        return iv, b"".join(cikti)
+            cikti.append(self.sifrele_blok(tam[i : i + 16]))
+        return b"".join(cikti)
 
-    def sifrele_cbc(self, veri: bytes, iv: Optional[bytes] = None) -> Tuple[bytes, bytes]:
-        """
-        128-bit CBC şifreleme.
-        Dönüş: (iv_16B, sifreli_veri)
-        """
-        return self.sifrele_cbc_ham(veri, iv=iv)
-
-    def coz_cbc(self, sifreli: bytes, iv: bytes) -> bytes:
-        """128-bit CBC çözme ve PKCS#7 tamamlama kaldırma."""
-        if len(iv) != 16 or not sifreli or len(sifreli) % 16 != 0:
+    def coz(self, sifreli: bytes) -> bytes:
+        """128-bit blok çözme ve PKCS#7 tamamlama kaldırma."""
+        if not sifreli or len(sifreli) % 16 != 0:
             raise ValueError(_DOGRULAMA_HATASI)
-
-        onceki = iv
         cikti: List[bytes] = []
         for i in range(0, len(sifreli), 16):
-            blok = sifreli[i : i + 16]
-            cozulen = self.coz_blok(blok)
-            cikti.append(bytes(a ^ b for a, b in zip(cozulen, onceki)))
-            onceki = blok
+            cikti.append(self.coz_blok(sifreli[i : i + 16]))
         return tamamlama_kaldir(b"".join(cikti))
 
     def sifrele_blok_izli(self, blok: bytes) -> Tuple[bytes, Dict[str, Any]]:
@@ -431,34 +411,28 @@ class KMH128:
             "cikti": S,
         }
 
-    def tam_iz_olustur(self, veri: bytes, iv: Optional[bytes] = None) -> Dict[str, Any]:
-        """CBC kipiyle tüm 128-bit blokların şifreleme ve çözme izini uçtan uca üretir."""
+    def tam_iz_olustur(self, veri: bytes) -> Dict[str, Any]:
+        """Tüm 128-bit blokların şifreleme ve çözme izini uçtan uca üretir."""
         tam = tamamlama_ekle(veri)
         eklenen = tam[-1]
-        if iv is None:
-            iv = bytes(range(0x10, 0x20))
 
         blok_izleri: List[Dict[str, Any]] = []
-        onceki = iv
         sifreli_parcalar: List[bytes] = []
         cozulen_parcalar: List[bytes] = []
 
         for idx in range(0, len(tam), 16):
             p_blok = tam[idx : idx + 16]
-            xor_giris = bytes(a ^ b for a, b in zip(p_blok, onceki))
 
-            c_blok, sif_iz = self.sifrele_blok_izli(xor_giris)
+            c_blok, sif_iz = self.sifrele_blok_izli(p_blok)
             sifreli_parcalar.append(c_blok)
 
-            ham_coz, coz_iz = self.coz_blok_izli(c_blok)
-            rec_blok = bytes(a ^ b for a, b in zip(ham_coz, onceki))
+            rec_blok, coz_iz = self.coz_blok_izli(c_blok)
             cozulen_parcalar.append(rec_blok)
 
             blok_izleri.append({
                 "blok_no": (idx // 16) + 1,
                 "acik_blok": p_blok,
                 "acik_matris": blok_to_matris(p_blok),
-                "cbc_onceki": blok_to_matris(onceki),
                 "sifreleme_izi": sif_iz,
                 "sifreli_blok": c_blok,
                 "cozme_izi": coz_iz,
@@ -466,7 +440,6 @@ class KMH128:
                 "geri_matris": blok_to_matris(rec_blok),
                 "eslesti": p_blok == rec_blok,
             })
-            onceki = c_blok
 
         tam_sifreli = b"".join(sifreli_parcalar)
         tam_cozulen = tamamlama_kaldir(b"".join(cozulen_parcalar))
@@ -474,7 +447,6 @@ class KMH128:
             "ham_veri": veri,
             "tamamlanmis_veri": tam,
             "eklenen_padding": eklenen,
-            "iv": iv,
             "sifreli_veri": tam_sifreli,
             "cozulen_veri": tam_cozulen,
             "bloklar": blok_izleri,
@@ -664,8 +636,8 @@ if __name__ == "__main__":
     assert motor.coz_blok(c_hizli) == test_blok, "Hızlı çözme bloğu geri kurtaramadı!"
 
     mesaj = "Akdeniz Üniversitesi Matematik Bölümü — KMH-128 Testi"
-    iv, ct = motor.sifrele_cbc(mesaj.encode("utf-8"))
-    assert motor.coz_cbc(ct, iv).decode("utf-8") == mesaj
+    ct = motor.sifrele(mesaj.encode("utf-8"))
+    assert motor.coz(ct).decode("utf-8") == mesaj
 
     assert hill_matris_analiz_mod256(VARSAYILAN_HILL_4X4)["tersinir"] is True
     cig10 = cig_etkisi_blok_testi(motor, deneme_sayisi=128)
